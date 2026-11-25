@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="CMMS.Backend/CMMS.Backend.csproj" Id="9ebb4404-3e2c-46e1-80fc-b1472df46be1" />
+  <Project Path="CMMS.Shared/CMMS.Shared.csproj" Id="2e4de762-26b9-4c7a-b0a1-7a7d59f68ac7" />
+  <Project Path="CMMS.WinForms/CMMS.WinForms.csproj" Id="42336c1b-af58-441d-a409-1eae02c1e7ef" />
+</Solution>
