@@ -170,6 +170,12 @@ public class SchedulingAndBusinessLogicTests
             YeuCauId = yc.Data.YeuCauId, NoiDungCongViec = "Nối dây",
             ThoiGianDuKienBatDau = new DateTime(2026, 2, 1, 14, 0, 0), ThoiGianDuKienKetThuc = new DateTime(2026, 2, 1, 15, 0, 0)
         }, "NV002", 3)).Data!;
+        Assert.True((await lenhSvc.PhanCongKtvAsync(cmWo.LenhBaoTriId, new PhanCongKtvReq
+        {
+            KyThuatVienId = "NV009",
+            KhungGioBatDau = new DateTime(2026, 2, 1, 14, 0, 0),
+            KhungGioKetThuc = new DateTime(2026, 2, 1, 15, 0, 0)
+        }, "NV002")).Success);
         Assert.True((await lenhSvc.BatDauLenhAsync(cmWo.LenhBaoTriId, "NV009")).Success);
         Assert.True((await lenhSvc.KetThucLenhAsync(cmWo.LenhBaoTriId, new KetThucLenhReq
         {
@@ -581,6 +587,12 @@ public class SchedulingAndBusinessLogicTests
             ThoiGianDuKienPhut = 60, NgayBatDauApDung = new DateOnly(2026, 11, 20)
         });
         var woId = (await khSvc.SyncWorkOrdersAsync(3)).Data!.DanhSachMaLenhMoi[0];
+        Assert.True((await lenhSvc.PhanCongKtvAsync(woId, new PhanCongKtvReq
+        {
+            KyThuatVienId = "NV003",
+            KhungGioBatDau = new DateTime(2026, 11, 20, 8, 0, 0),
+            KhungGioKetThuc = new DateTime(2026, 11, 20, 9, 0, 0)
+        }, "NV002")).Success);
         var px = (await kho.TaoPhieuDuTruAsync(new TaoPhieuDuTruReq
         {
             LenhBaoTriId = woId, ChiTiet = [new() { PhuTungId = "PT-VB-6205", SoLuongDuTru = 2 }]

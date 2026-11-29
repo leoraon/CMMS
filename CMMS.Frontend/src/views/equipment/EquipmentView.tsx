@@ -105,45 +105,27 @@ function formatAgeDays(days: number): string {
 export const EquipmentView: React.FC = () => {
   const { user, hasPermission } = useAuthStore();
 
-  const isAdminRole =
-    user?.vaiTroId === 1 || user?.tenVaiTro === 'Quản trị hệ thống';
-  const isPlantManagerRole =
-    !isAdminRole &&
-    (user?.vaiTroId === 2 || user?.tenVaiTro === 'Quản lý nhà máy');
-  const isMaintenanceLeadRole =
-    !isAdminRole &&
-    !isPlantManagerRole &&
-    (user?.vaiTroId === 3 || user?.tenVaiTro === 'Trưởng bộ phận bảo trì');
-  const isOperatorRole =
-    user?.vaiTroId === 5 || user?.tenVaiTro === 'Người dùng thiết bị';
-  const isTechnicianRole =
-    user?.vaiTroId === 4 || user?.tenVaiTro === 'Kỹ thuật viên';
-  const canViewEquipmentKpiCards =
-    !isAdminRole &&
-    !isOperatorRole &&
-    !isTechnicianRole &&
-    (isPlantManagerRole ||
-      isMaintenanceLeadRole ||
-      hasPermission(
-        MaQuyen.KPI_MONITOR,
-        MaQuyen.DEVICE_MANAGE,
-        MaQuyen.WO_CREATE_DISPATCH
-      ));
+  const canManageDevice = hasPermission(MaQuyen.DEVICE_MANAGE);
+  const canManageBom = hasPermission(
+    MaQuyen.DEVICE_MANAGE,
+    MaQuyen.STOCK_PROPOSAL_CREATE
+  );
+  const canViewEquipmentKpiCards = hasPermission(
+    MaQuyen.KPI_MONITOR,
+    MaQuyen.REPORT_VIEW_ALL,
+    MaQuyen.DEVICE_MANAGE,
+    MaQuyen.WO_CREATE_DISPATCH
+  );
+  const isOperatorScope =
+    hasPermission(MaQuyen.DEVICE_STATUS_VIEW, MaQuyen.REQUEST_CREATE) &&
+    !hasPermission(
+      MaQuyen.DEVICE_MANAGE,
+      MaQuyen.WO_CREATE_DISPATCH,
+      MaQuyen.WO_EXECUTE,
+      MaQuyen.KPI_MONITOR,
+      MaQuyen.REPORT_VIEW_ALL
+    );
   const operatorDonViId = (user as any)?.donViId as string | undefined;
-
-  const canManageDevice =
-    !isAdminRole &&
-    !isPlantManagerRole &&
-    !isOperatorRole &&
-    !isTechnicianRole &&
-    (isMaintenanceLeadRole || hasPermission(MaQuyen.DEVICE_MANAGE));
-  const canManageBom =
-    !isAdminRole &&
-    !isPlantManagerRole &&
-    !isOperatorRole &&
-    !isTechnicianRole &&
-    (isMaintenanceLeadRole ||
-      hasPermission(MaQuyen.DEVICE_MANAGE, MaQuyen.STOCK_PROPOSAL_CREATE));
 
   // Dữ liệu danh sách & cây thiết bị
   const [treeData, setTreeData] = useState<ThietBiListDto[]>([]);
@@ -159,10 +141,10 @@ export const EquipmentView: React.FC = () => {
   // Bộ lọc tìm kiếm (mặc định ưu tiên lọc theo đơn vị/dây chuyền trực thuộc nếu là Người dùng thiết bị)
   const [keyword, setKeyword] = useState<string>('');
   const [viTriId, setViTriId] = useState<string | undefined>(
-    isOperatorRole && operatorDonViId ? operatorDonViId : undefined
+    isOperatorScope && operatorDonViId ? operatorDonViId : undefined
   );
   const [hasAppliedOperatorUnit, setHasAppliedOperatorUnit] = useState<boolean>(
-    Boolean(isOperatorRole && operatorDonViId)
+    Boolean(isOperatorScope && operatorDonViId)
   );
   const [boPhanId, setBoPhanId] = useState<string | undefined>(undefined);
   const [nhomId, setNhomId] = useState<string | undefined>(undefined);
@@ -267,11 +249,11 @@ export const EquipmentView: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (isOperatorRole && operatorDonViId && !hasAppliedOperatorUnit) {
+    if (isOperatorScope && operatorDonViId && !hasAppliedOperatorUnit) {
       setViTriId(operatorDonViId);
       setHasAppliedOperatorUnit(true);
     }
-  }, [isOperatorRole, operatorDonViId, hasAppliedOperatorUnit]);
+  }, [isOperatorScope, operatorDonViId, hasAppliedOperatorUnit]);
 
   useEffect(() => {
     loadEquipmentData();
@@ -969,7 +951,7 @@ export const EquipmentView: React.FC = () => {
             Tài sản thiết bị
           </Title>
           <Paragraph type="secondary" style={{ margin: '4px 0 0 0' }}>
-            {isOperatorRole
+            {isOperatorScope
               ? 'Tra cứu thông số vận hành, tài liệu hướng dẫn và tình trạng hoạt động của thiết bị.'
               : 'Quản lý hồ sơ kỹ thuật thiết bị 2 cấp cha – con, bảng thông số vận hành, ảnh đại diện & tài liệu hướng dẫn PDF, định mức linh kiện theo máy và lịch sử sửa chữa – thay thế phụ tùng.'}
           </Paragraph>
@@ -1064,7 +1046,7 @@ export const EquipmentView: React.FC = () => {
         }
         extra={
           <Space wrap>
-            {isOperatorRole && operatorDonViId && viTriId !== operatorDonViId && (
+            {isOperatorScope && operatorDonViId && viTriId !== operatorDonViId && (
               <Button
                 type="dashed"
                 onClick={() => setViTriId(operatorDonViId)}
@@ -1073,7 +1055,7 @@ export const EquipmentView: React.FC = () => {
               </Button>
             )}
             <Button icon={<ReloadOutlined />} onClick={handleResetFilters}>
-              {isOperatorRole ? 'Xem toàn xưởng' : 'Đặt lại'}
+              {isOperatorScope ? 'Xem toàn xưởng' : 'Đặt lại'}
             </Button>
           </Space>
         }

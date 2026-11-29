@@ -13,6 +13,23 @@ namespace CMMS.Backend.Controllers;
 public class ThietBiController(IThietBiService svc) : ApiControllerBase
 {
     [HttpGet]
+    [RequirePermission(
+        MaQuyen.DEVICE_MANAGE,
+        MaQuyen.DEVICE_STATUS_VIEW,
+        MaQuyen.REQUEST_CREATE,
+        MaQuyen.REQUEST_APPROVE,
+        MaQuyen.WO_CREATE_DISPATCH,
+        MaQuyen.WO_EXECUTE,
+        MaQuyen.CHECKLIST_RECORD,
+        MaQuyen.INCIDENT_REPORT_CREATE,
+        MaQuyen.MATERIAL_DECLARE,
+        MaQuyen.WO_ACCEPTANCE_SIGN,
+        MaQuyen.CHECKLIST_MANAGE,
+        MaQuyen.STOCK_PROPOSAL_CREATE,
+        MaQuyen.STOCK_ADJUST_APPROVE,
+        MaQuyen.REPORT_MAINTENANCE_VIEW,
+        MaQuyen.REPORT_VIEW_ALL,
+        MaQuyen.KPI_MONITOR)]
     public async Task<IActionResult> Search(
         [FromQuery] string? keyword,
         [FromQuery] string? viTriId,
@@ -22,6 +39,23 @@ public class ThietBiController(IThietBiService svc) : ApiControllerBase
         => FromResult(await svc.SearchAsync(keyword, viTriId, boPhanId, nhomId, trangThai));
 
     [HttpGet("tree")]
+    [RequirePermission(
+        MaQuyen.DEVICE_MANAGE,
+        MaQuyen.DEVICE_STATUS_VIEW,
+        MaQuyen.REQUEST_CREATE,
+        MaQuyen.REQUEST_APPROVE,
+        MaQuyen.WO_CREATE_DISPATCH,
+        MaQuyen.WO_EXECUTE,
+        MaQuyen.CHECKLIST_RECORD,
+        MaQuyen.INCIDENT_REPORT_CREATE,
+        MaQuyen.MATERIAL_DECLARE,
+        MaQuyen.WO_ACCEPTANCE_SIGN,
+        MaQuyen.CHECKLIST_MANAGE,
+        MaQuyen.STOCK_PROPOSAL_CREATE,
+        MaQuyen.STOCK_ADJUST_APPROVE,
+        MaQuyen.REPORT_MAINTENANCE_VIEW,
+        MaQuyen.REPORT_VIEW_ALL,
+        MaQuyen.KPI_MONITOR)]
     public async Task<IActionResult> GetTree(
         [FromQuery] string? keyword,
         [FromQuery] string? viTriId,
@@ -31,10 +65,35 @@ public class ThietBiController(IThietBiService svc) : ApiControllerBase
         => FromResult(await svc.GetTreeAsync(keyword, viTriId, boPhanId, nhomId, trangThai));
 
     [HttpGet("{id}/ly-lich")]
+    [RequirePermission(
+        MaQuyen.DEVICE_MANAGE,
+        MaQuyen.DEVICE_STATUS_VIEW,
+        MaQuyen.REQUEST_CREATE,
+        MaQuyen.REQUEST_APPROVE,
+        MaQuyen.WO_CREATE_DISPATCH,
+        MaQuyen.WO_EXECUTE,
+        MaQuyen.CHECKLIST_RECORD,
+        MaQuyen.INCIDENT_REPORT_CREATE,
+        MaQuyen.MATERIAL_DECLARE,
+        MaQuyen.WO_ACCEPTANCE_SIGN,
+        MaQuyen.CHECKLIST_MANAGE,
+        MaQuyen.STOCK_PROPOSAL_CREATE,
+        MaQuyen.STOCK_ADJUST_APPROVE,
+        MaQuyen.REPORT_MAINTENANCE_VIEW,
+        MaQuyen.REPORT_VIEW_ALL,
+        MaQuyen.KPI_MONITOR)]
     public async Task<IActionResult> GetLyLich(string id)
         => FromResult(await svc.GetPhieuLyLichAsync(id));
 
     [HttpGet("{id}/ly-lich/export")]
+    [RequirePermission(
+        MaQuyen.DEVICE_MANAGE,
+        MaQuyen.DEVICE_STATUS_VIEW,
+        MaQuyen.WO_CREATE_DISPATCH,
+        MaQuyen.WO_EXECUTE,
+        MaQuyen.REPORT_MAINTENANCE_VIEW,
+        MaQuyen.REPORT_VIEW_ALL,
+        MaQuyen.KPI_MONITOR)]
     public async Task<IActionResult> ExportLyLich(string id, [FromQuery] string format = "pdf")
     {
         var res = await svc.ExportPhieuLyLichAsync(id, format);
@@ -42,6 +101,16 @@ public class ThietBiController(IThietBiService svc) : ApiControllerBase
     }
 
     [HttpGet("{id}/lich-su")]
+    [RequirePermission(
+        MaQuyen.DEVICE_MANAGE,
+        MaQuyen.DEVICE_STATUS_VIEW,
+        MaQuyen.WO_CREATE_DISPATCH,
+        MaQuyen.WO_EXECUTE,
+        MaQuyen.CHECKLIST_RECORD,
+        MaQuyen.INCIDENT_REPORT_CREATE,
+        MaQuyen.REPORT_MAINTENANCE_VIEW,
+        MaQuyen.REPORT_VIEW_ALL,
+        MaQuyen.KPI_MONITOR)]
     public async Task<IActionResult> GetLichSu(string id)
         => FromResult(await svc.GetLichSuBaoTriAsync(id));
 

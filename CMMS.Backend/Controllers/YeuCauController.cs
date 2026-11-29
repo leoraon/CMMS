@@ -22,22 +22,36 @@ public class YeuCauController(IYeuCauService svc) : ApiControllerBase
         => FromResult(await svc.UpdateMucUuTienAsync(id, req));
 
     [HttpGet("yeucau")]
+    [RequirePermission(
+        MaQuyen.REQUEST_CREATE,
+        MaQuyen.REQUEST_APPROVE,
+        MaQuyen.WO_CREATE_DISPATCH,
+        MaQuyen.REPORT_MAINTENANCE_VIEW,
+        MaQuyen.REPORT_VIEW_ALL,
+        MaQuyen.KPI_MONITOR)]
     public async Task<IActionResult> GetDanhSach(
         [FromQuery] string? trangThai,
         [FromQuery] string? nguoiBaoId,
         [FromQuery] bool chiQuaHan = false)
     {
-        var effectiveNguoiBaoId = IsNguoiDungThietBi
+        var effectiveNguoiBaoId = IsOperatorScopeOnly
             ? (string.IsNullOrWhiteSpace(CurrentNhanVienId) ? "__NONE__" : CurrentNhanVienId)
             : nguoiBaoId;
         return FromResult(await svc.GetDanhSachAsync(trangThai, effectiveNguoiBaoId, chiQuaHan));
     }
 
     [HttpGet("yeucau/{id}")]
+    [RequirePermission(
+        MaQuyen.REQUEST_CREATE,
+        MaQuyen.REQUEST_APPROVE,
+        MaQuyen.WO_CREATE_DISPATCH,
+        MaQuyen.REPORT_MAINTENANCE_VIEW,
+        MaQuyen.REPORT_VIEW_ALL,
+        MaQuyen.KPI_MONITOR)]
     public async Task<IActionResult> GetById(string id)
     {
         var res = await svc.GetByIdAsync(id);
-        if (res.Success && res.Data != null && IsNguoiDungThietBi && res.Data.NguoiBaoId != CurrentNhanVienId)
+        if (res.Success && res.Data != null && IsOperatorScopeOnly && res.Data.NguoiBaoId != CurrentNhanVienId)
         {
             return StatusCode(StatusCodes.Status403Forbidden,
                 ApiResponse<YeuCauBaoTriDto>.Fail("Bạn chỉ được phép xem phiếu báo hỏng do chính mình lập."));

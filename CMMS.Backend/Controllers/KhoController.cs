@@ -12,6 +12,16 @@ namespace CMMS.Backend.Controllers;
 public class KhoController(IKhoService svc) : ApiControllerBase
 {
     [HttpGet("phutung")]
+    [RequirePermission(
+        MaQuyen.STOCK_PROPOSAL_CREATE,
+        MaQuyen.STOCK_ADJUST_APPROVE,
+        MaQuyen.MATERIAL_DECLARE,
+        MaQuyen.DEVICE_MANAGE,
+        MaQuyen.WO_CREATE_DISPATCH,
+        MaQuyen.WO_EXECUTE,
+        MaQuyen.REPORT_MAINTENANCE_VIEW,
+        MaQuyen.REPORT_VIEW_ALL,
+        MaQuyen.KPI_MONITOR)]
     public async Task<IActionResult> GetPhuTung([FromQuery] string? keyword, [FromQuery] string? loai, [FromQuery] bool chiDuoiToiThieu = false)
         => FromResult(await svc.GetPhuTungAsync(keyword, loai, chiDuoiToiThieu));
 
@@ -31,6 +41,18 @@ public class KhoController(IKhoService svc) : ApiControllerBase
         => FromResult(await svc.DeletePhuTungAsync(id));
 
     [HttpGet("dinhmuc/{thietBiId}")]
+    [RequirePermission(
+        MaQuyen.DEVICE_MANAGE,
+        MaQuyen.DEVICE_STATUS_VIEW,
+        MaQuyen.STOCK_PROPOSAL_CREATE,
+        MaQuyen.STOCK_ADJUST_APPROVE,
+        MaQuyen.MATERIAL_DECLARE,
+        MaQuyen.WO_CREATE_DISPATCH,
+        MaQuyen.WO_EXECUTE,
+        MaQuyen.CHECKLIST_MANAGE,
+        MaQuyen.REPORT_MAINTENANCE_VIEW,
+        MaQuyen.REPORT_VIEW_ALL,
+        MaQuyen.KPI_MONITOR)]
     public async Task<IActionResult> GetDinhMuc(string thietBiId, [FromQuery] bool chiThayTheDinhKy = false)
         => FromResult(await svc.GetDinhMucByThietBiAsync(thietBiId, chiThayTheDinhKy));
 
@@ -45,6 +67,13 @@ public class KhoController(IKhoService svc) : ApiControllerBase
         => FromResult(await svc.DeleteDinhMucAsync(id));
 
     [HttpGet("capnhatkho")]
+    [RequirePermission(
+        MaQuyen.STOCK_PROPOSAL_CREATE,
+        MaQuyen.STOCK_ADJUST_APPROVE,
+        MaQuyen.MATERIAL_DECLARE,
+        MaQuyen.REPORT_MAINTENANCE_VIEW,
+        MaQuyen.REPORT_VIEW_ALL,
+        MaQuyen.KPI_MONITOR)]
     public async Task<IActionResult> GetPhieuCapNhat([FromQuery] string? trangThai)
         => FromResult(await svc.GetPhieuCapNhatTonKhoAsync(trangThai));
 
@@ -59,8 +88,22 @@ public class KhoController(IKhoService svc) : ApiControllerBase
         => FromResult(await svc.XacNhanCapNhatTonKhoAsync(id, laXacNhan, CurrentNhanVienId, CurrentTaiKhoanId));
 
     [HttpGet("phieuxuat")]
+    [RequirePermission(
+        MaQuyen.STOCK_PROPOSAL_CREATE,
+        MaQuyen.STOCK_ADJUST_APPROVE,
+        MaQuyen.MATERIAL_DECLARE,
+        MaQuyen.WO_CREATE_DISPATCH,
+        MaQuyen.WO_EXECUTE,
+        MaQuyen.REPORT_MAINTENANCE_VIEW,
+        MaQuyen.REPORT_VIEW_ALL,
+        MaQuyen.KPI_MONITOR)]
     public async Task<IActionResult> GetPhieuXuat([FromQuery] string? lenhBaoTriId, [FromQuery] string? trangThai)
-        => FromResult(await svc.GetPhieuXuatByLenhAsync(lenhBaoTriId, trangThai));
+    {
+        var effectiveKtvId = IsTechnicianScopeOnly
+            ? (string.IsNullOrWhiteSpace(CurrentNhanVienId) ? "__NONE__" : CurrentNhanVienId)
+            : null;
+        return FromResult(await svc.GetPhieuXuatByLenhAsync(lenhBaoTriId, trangThai, effectiveKtvId));
+    }
 
     [HttpPost("phieuxuat/du-tru")]
     [RequirePermission(MaQuyen.STOCK_PROPOSAL_CREATE, MaQuyen.WO_CREATE_DISPATCH)]
@@ -73,12 +116,12 @@ public class KhoController(IKhoService svc) : ApiControllerBase
         => FromResult(await svc.HuyPhieuDuTruAsync(id));
 
     [HttpPut("phieuxuat/{id}/khai-bao")]
-    [RequirePermission(MaQuyen.MATERIAL_DECLARE, MaQuyen.WO_EXECUTE)]
+    [RequirePermission(MaQuyen.MATERIAL_DECLARE)]
     public async Task<IActionResult> KhaiBaoThucDung(string id, [FromBody] KhaiBaoThucDungReq req)
         => FromResult(await svc.KhaiBaoThucDungAsync(id, req, CurrentNhanVienId));
 
     [HttpPut("phieuxuat/{id}/duyet-vuot")]
-    [RequirePermission(MaQuyen.STOCK_PROPOSAL_CREATE, MaQuyen.STOCK_ADJUST_APPROVE, MaQuyen.WO_CREATE_DISPATCH)]
+    [RequirePermission(MaQuyen.STOCK_ADJUST_APPROVE)]
     public async Task<IActionResult> DuyetVuot(string id, [FromBody] DuyetVuotDuTruReq? req = null)
         => FromResult(await svc.DuyetVuotDuTruAsync(id, req ?? new DuyetVuotDuTruReq { LaPheDuyet = true }, CurrentNhanVienId));
 

@@ -71,65 +71,25 @@ export const InventoryView: React.FC = () => {
   const { user, hasPermission } = useAuthStore();
   const currentNhanVienId = user?.nhanVienId || '';
 
-  const isPlantManagerRole =
-    user?.vaiTroId === 2 || user?.tenVaiTro === 'Quản lý nhà máy';
-  const isMaintenanceLeadRole =
-    !isPlantManagerRole &&
-    (user?.vaiTroId === 3 ||
-      user?.tenVaiTro === 'Trưởng bộ phận bảo trì' ||
-      (hasPermission(
-        MaQuyen.WO_CREATE_DISPATCH,
-        MaQuyen.DEVICE_MANAGE,
-        MaQuyen.CHECKLIST_MANAGE,
-        MaQuyen.STOCK_PROPOSAL_CREATE
-      ) &&
-        !hasPermission(
-          MaQuyen.STOCK_ADJUST_APPROVE,
-          MaQuyen.USER_MANAGE,
-          MaQuyen.KPI_MONITOR,
-          MaQuyen.REPORT_VIEW_ALL
-        )));
-  const isTechnicianRole =
-    !isPlantManagerRole &&
-    !isMaintenanceLeadRole &&
-    (user?.vaiTroId === 4 ||
-      user?.tenVaiTro === 'Kỹ thuật viên' ||
-      (hasPermission(MaQuyen.WO_EXECUTE, MaQuyen.MATERIAL_DECLARE) &&
-        !hasPermission(
-          MaQuyen.STOCK_PROPOSAL_CREATE,
-          MaQuyen.STOCK_ADJUST_APPROVE,
-          MaQuyen.WO_CREATE_DISPATCH,
-          MaQuyen.KPI_MONITOR,
-          MaQuyen.REPORT_VIEW_ALL
-        )));
+  // Phân quyền RBAC theo đúng mã quyền chuẩn của Phân hệ 5.0
+  const canCreateProposal = hasPermission(MaQuyen.STOCK_PROPOSAL_CREATE);
+  const canApproveStockUpdate = hasPermission(MaQuyen.STOCK_ADJUST_APPROVE);
+  const canDeclareUsage = hasPermission(MaQuyen.MATERIAL_DECLARE);
+  const canApproveOverdraft = hasPermission(MaQuyen.STOCK_ADJUST_APPROVE);
+  const canConfirmIssue = hasPermission(
+    MaQuyen.STOCK_PROPOSAL_CREATE,
+    MaQuyen.WO_CREATE_DISPATCH
+  );
 
-  // Phân quyền RBAC theo đặc tả Phân hệ 5.0 (Trưởng BP bảo trì kiêm điều phối vật tư bảo trì nội bộ xưởng, Quản lý nhà máy giám sát và phê duyệt)
-  const canCreateProposal =
-    !isTechnicianRole &&
-    !isPlantManagerRole &&
-    (isMaintenanceLeadRole || hasPermission(MaQuyen.STOCK_PROPOSAL_CREATE));
-  const canApproveStockUpdate =
-    !isTechnicianRole &&
-    !isMaintenanceLeadRole &&
-    (isPlantManagerRole || hasPermission(MaQuyen.STOCK_ADJUST_APPROVE));
-  const canDeclareUsage =
-    !isPlantManagerRole &&
-    (isTechnicianRole ||
-      hasPermission(MaQuyen.MATERIAL_DECLARE, MaQuyen.WO_EXECUTE));
-  const canApproveOverdraft =
-    !isTechnicianRole &&
-    (isPlantManagerRole ||
-      isMaintenanceLeadRole ||
-      hasPermission(
-        MaQuyen.STOCK_ADJUST_APPROVE,
-        MaQuyen.STOCK_PROPOSAL_CREATE,
-        MaQuyen.WO_CREATE_DISPATCH
-      ));
-  const canConfirmIssue =
-    !isTechnicianRole &&
-    !isPlantManagerRole &&
-    (isMaintenanceLeadRole ||
-      hasPermission(MaQuyen.STOCK_PROPOSAL_CREATE, MaQuyen.WO_CREATE_DISPATCH));
+  const isTechnicianRole =
+    hasPermission(MaQuyen.MATERIAL_DECLARE, MaQuyen.WO_EXECUTE) &&
+    !hasPermission(
+      MaQuyen.STOCK_PROPOSAL_CREATE,
+      MaQuyen.STOCK_ADJUST_APPROVE,
+      MaQuyen.WO_CREATE_DISPATCH,
+      MaQuyen.KPI_MONITOR,
+      MaQuyen.REPORT_VIEW_ALL
+    );
 
   // Nếu là KTV chỉ có quyền khai báo/xem xuất dùng thì mặc định mở tab Xuất dùng
   const defaultTab =

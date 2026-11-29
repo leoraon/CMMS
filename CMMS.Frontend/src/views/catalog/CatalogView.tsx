@@ -98,118 +98,87 @@ function formatDurationMinutes(minutes: number): string {
 }
 
 export const CatalogView: React.FC = () => {
-  const { user, hasPermission } = useAuthStore();
+  const { hasPermission } = useAuthStore();
 
-  const isAdminRole =
-    user?.vaiTroId === 1 || user?.tenVaiTro === 'Quản trị hệ thống';
-  const isPlantManagerRole =
-    !isAdminRole &&
-    (user?.vaiTroId === 2 || user?.tenVaiTro === 'Quản lý nhà máy');
-  const isMaintenanceLeadRole =
-    !isAdminRole &&
-    !isPlantManagerRole &&
-    (user?.vaiTroId === 3 ||
-      user?.tenVaiTro === 'Trưởng bộ phận bảo trì' ||
-      (hasPermission(
-        MaQuyen.WO_CREATE_DISPATCH,
-        MaQuyen.DEVICE_MANAGE,
-        MaQuyen.CHECKLIST_MANAGE,
-        MaQuyen.STOCK_PROPOSAL_CREATE
-      ) &&
-        !hasPermission(
-          MaQuyen.USER_MANAGE,
-          MaQuyen.KPI_MONITOR,
-          MaQuyen.REPORT_VIEW_ALL
-        )));
-  const isTechnicianRole =
-    !isAdminRole &&
-    !isPlantManagerRole &&
-    !isMaintenanceLeadRole &&
-    (user?.vaiTroId === 4 ||
-      user?.tenVaiTro === 'Kỹ thuật viên' ||
-      (hasPermission(MaQuyen.WO_EXECUTE) &&
-        !hasPermission(
-          MaQuyen.WO_CREATE_DISPATCH,
-          MaQuyen.USER_MANAGE,
-          MaQuyen.DEVICE_MANAGE,
-          MaQuyen.SYSTEM_CONFIG
-        )));
-
-  // Quyền thao tác trên từng nhóm danh mục theo đặc tả
-  const canEditDonVi =
-    !isTechnicianRole &&
-    !isMaintenanceLeadRole &&
-    !isPlantManagerRole &&
-    (isAdminRole || hasPermission(MaQuyen.DEVICE_MANAGE, MaQuyen.SYSTEM_CONFIG));
+  // Quyền thao tác trên từng nhóm danh mục theo đúng mã quyền chuẩn
+  const canEditDonVi = hasPermission(
+    MaQuyen.SYSTEM_CONFIG,
+    MaQuyen.DEVICE_MANAGE
+  );
   const canEditDonViApi = canEditDonVi;
-  const canEditNhanVien =
-    !isTechnicianRole &&
-    !isMaintenanceLeadRole &&
-    !isPlantManagerRole &&
-    (isAdminRole || hasPermission(MaQuyen.USER_MANAGE));
-  const canEditKtvSkill =
-    !isTechnicianRole &&
-    !isMaintenanceLeadRole &&
-    !isPlantManagerRole &&
-    (isAdminRole || hasPermission(MaQuyen.WO_CREATE_DISPATCH, MaQuyen.USER_MANAGE));
-  const canEditNhomThietBi =
-    !isAdminRole &&
-    !isTechnicianRole &&
-    !isPlantManagerRole &&
-    (isMaintenanceLeadRole || hasPermission(MaQuyen.DEVICE_MANAGE));
-  const canEditMaLoi =
-    !isAdminRole &&
-    !isTechnicianRole &&
-    !isPlantManagerRole &&
-    (isMaintenanceLeadRole ||
-      hasPermission(MaQuyen.DEVICE_MANAGE, MaQuyen.REQUEST_APPROVE));
-  const canEditSla =
-    !isAdminRole &&
-    !isTechnicianRole &&
-    !isPlantManagerRole &&
-    (isMaintenanceLeadRole || hasPermission(MaQuyen.REQUEST_APPROVE));
-  const canManageChecklist =
-    !isAdminRole &&
-    !isTechnicianRole &&
-    !isPlantManagerRole &&
-    (isMaintenanceLeadRole || hasPermission(MaQuyen.CHECKLIST_MANAGE));
-  const canViewChecklistTab =
-    isTechnicianRole ||
-    isMaintenanceLeadRole ||
-    isPlantManagerRole ||
-    hasPermission(
-      MaQuyen.CHECKLIST_MANAGE,
-      MaQuyen.CHECKLIST_RECORD,
-      MaQuyen.WO_EXECUTE,
-      MaQuyen.REPORT_VIEW_ALL,
-      MaQuyen.KPI_MONITOR,
-      MaQuyen.USER_MANAGE,
-      MaQuyen.SYSTEM_CONFIG,
-      MaQuyen.DEVICE_MANAGE
-    );
-  const canManagePhuTung =
-    !isAdminRole &&
-    !isTechnicianRole &&
-    !isPlantManagerRole &&
-    (isMaintenanceLeadRole || hasPermission(MaQuyen.STOCK_PROPOSAL_CREATE));
-  const canViewPhuTungTab =
-    isTechnicianRole ||
-    isMaintenanceLeadRole ||
-    isPlantManagerRole ||
-    hasPermission(
-      MaQuyen.STOCK_PROPOSAL_CREATE,
-      MaQuyen.STOCK_ADJUST_APPROVE,
-      MaQuyen.MATERIAL_DECLARE,
-      MaQuyen.WO_EXECUTE,
-      MaQuyen.REPORT_VIEW_ALL,
-      MaQuyen.KPI_MONITOR,
-      MaQuyen.USER_MANAGE,
-      MaQuyen.SYSTEM_CONFIG,
-      MaQuyen.DEVICE_MANAGE
-    );
+  const canEditNhanVien = hasPermission(MaQuyen.USER_MANAGE);
+  const canEditKtvSkill = hasPermission(
+    MaQuyen.USER_MANAGE,
+    MaQuyen.WO_CREATE_DISPATCH
+  );
+  const canEditNhomThietBi = hasPermission(
+    MaQuyen.DEVICE_MANAGE,
+    MaQuyen.SYSTEM_CONFIG
+  );
+  const canEditMaLoi = hasPermission(
+    MaQuyen.DEVICE_MANAGE,
+    MaQuyen.REQUEST_APPROVE
+  );
+  const canEditSla = hasPermission(
+    MaQuyen.SYSTEM_CONFIG,
+    MaQuyen.REQUEST_APPROVE
+  );
+  const canManageChecklist = hasPermission(MaQuyen.CHECKLIST_MANAGE);
 
-  const defaultCatalogTab =
-    isTechnicianRole || isMaintenanceLeadRole ? 'thietbi_suco' : 'donvi';
+  const canViewDonViTab = hasPermission(
+    MaQuyen.SYSTEM_CONFIG,
+    MaQuyen.USER_MANAGE,
+    MaQuyen.DEVICE_MANAGE,
+    MaQuyen.REPORT_VIEW_ALL,
+    MaQuyen.KPI_MONITOR
+  );
+  const canViewNhanSuTab = hasPermission(
+    MaQuyen.USER_MANAGE,
+    MaQuyen.WO_CREATE_DISPATCH,
+    MaQuyen.REPORT_VIEW_ALL,
+    MaQuyen.KPI_MONITOR
+  );
+  const canViewTechCatalogTab = hasPermission(
+    MaQuyen.DEVICE_MANAGE,
+    MaQuyen.REQUEST_APPROVE,
+    MaQuyen.WO_CREATE_DISPATCH,
+    MaQuyen.CHECKLIST_MANAGE,
+    MaQuyen.WO_EXECUTE,
+    MaQuyen.CHECKLIST_RECORD,
+    MaQuyen.INCIDENT_REPORT_CREATE,
+    MaQuyen.REPORT_VIEW_ALL,
+    MaQuyen.KPI_MONITOR
+  );
+  const canViewChecklistTab = hasPermission(
+    MaQuyen.CHECKLIST_MANAGE,
+    MaQuyen.CHECKLIST_RECORD,
+    MaQuyen.WO_CREATE_DISPATCH,
+    MaQuyen.WO_EXECUTE,
+    MaQuyen.REPORT_VIEW_ALL,
+    MaQuyen.KPI_MONITOR,
+    MaQuyen.DEVICE_MANAGE
+  );
+  const canManagePhuTung = hasPermission(MaQuyen.STOCK_PROPOSAL_CREATE);
+  const canViewPhuTungTab = hasPermission(
+    MaQuyen.STOCK_PROPOSAL_CREATE,
+    MaQuyen.STOCK_ADJUST_APPROVE,
+    MaQuyen.MATERIAL_DECLARE,
+    MaQuyen.WO_CREATE_DISPATCH,
+    MaQuyen.WO_EXECUTE,
+    MaQuyen.REPORT_VIEW_ALL,
+    MaQuyen.KPI_MONITOR,
+    MaQuyen.DEVICE_MANAGE
+  );
+
+  const defaultCatalogTab = canViewDonViTab
+    ? 'donvi'
+    : canViewNhanSuTab
+      ? 'nhansu'
+      : canViewTechCatalogTab
+        ? 'thietbi_suco'
+        : canViewChecklistTab
+          ? 'checklist'
+          : 'phutung';
   const [activeTab, setActiveTab] = useState<string>(defaultCatalogTab);
 
   // ============================================================================
@@ -2778,7 +2747,7 @@ export const CatalogView: React.FC = () => {
   };
 
   const tabItems = [
-    ...(!isTechnicianRole && !isMaintenanceLeadRole
+    ...(canViewDonViTab
       ? [
           {
             key: 'donvi',
@@ -2789,6 +2758,10 @@ export const CatalogView: React.FC = () => {
             ),
             children: renderDonViTab(),
           },
+        ]
+      : []),
+    ...(canViewNhanSuTab
+      ? [
           {
             key: 'nhansu',
             label: (
@@ -2800,7 +2773,7 @@ export const CatalogView: React.FC = () => {
           },
         ]
       : []),
-    ...(!isAdminRole
+    ...(canViewTechCatalogTab
       ? [
           {
             key: 'thietbi_suco',
@@ -2813,7 +2786,7 @@ export const CatalogView: React.FC = () => {
           },
         ]
       : []),
-    ...(!isAdminRole && canViewChecklistTab
+    ...(canViewChecklistTab
       ? [
           {
             key: 'checklist',
@@ -2826,7 +2799,7 @@ export const CatalogView: React.FC = () => {
           },
         ]
       : []),
-    ...(!isAdminRole && canViewPhuTungTab
+    ...(canViewPhuTungTab
       ? [
           {
             key: 'phutung',
@@ -2846,10 +2819,11 @@ export const CatalogView: React.FC = () => {
       setActiveTab(tabItems[0].key);
     }
   }, [
-    isAdminRole,
-    isPlantManagerRole,
-    isTechnicianRole,
-    isMaintenanceLeadRole,
+    canViewDonViTab,
+    canViewNhanSuTab,
+    canViewTechCatalogTab,
+    canViewChecklistTab,
+    canViewPhuTungTab,
     activeTab,
   ]);
 

@@ -67,41 +67,27 @@ const { RangePicker } = DatePicker;
 export const SystemAdminView: React.FC = () => {
   const { user, hasPermission, setNetworkSource } = useAuthStore();
 
-  const isAdminRole =
-    user?.vaiTroId === 1 || user?.tenVaiTro === 'Quản trị hệ thống';
-  const isPlantManagerRole =
-    !isAdminRole &&
-    (user?.vaiTroId === 2 || user?.tenVaiTro === 'Quản lý nhà máy');
-
-  const canManageUsers =
-    !isPlantManagerRole && (isAdminRole || hasPermission(MaQuyen.USER_MANAGE));
-  const canApproveAccounts =
-    !isAdminRole &&
-    (isPlantManagerRole || hasPermission(MaQuyen.ACCOUNT_APPROVE));
+  const canManageUsers = hasPermission(MaQuyen.USER_MANAGE);
+  const canApproveAccounts = hasPermission(MaQuyen.ACCOUNT_APPROVE);
   const canViewAccountsTab = canManageUsers || canApproveAccounts;
 
-  const canManageRoles =
-    !isPlantManagerRole && (isAdminRole || hasPermission(MaQuyen.ROLE_MANAGE));
-  const canViewRolesTab =
-    !isPlantManagerRole &&
-    (isAdminRole || hasPermission(MaQuyen.ROLE_MANAGE));
+  const canManageRoles = hasPermission(MaQuyen.ROLE_MANAGE);
+  const canViewRolesTab = canManageRoles;
 
-  const canAssignRole =
-    !isPlantManagerRole &&
-    (isAdminRole || hasPermission(MaQuyen.ROLE_MANAGE, MaQuyen.USER_MANAGE));
+  const canAssignRole = hasPermission(MaQuyen.ROLE_MANAGE, MaQuyen.USER_MANAGE);
 
-  const canViewAuditTab =
-    !isPlantManagerRole &&
-    (isAdminRole || hasPermission(MaQuyen.AUDIT_VIEW));
+  const canViewAuditTab = hasPermission(
+    MaQuyen.AUDIT_VIEW,
+    MaQuyen.REPORT_VIEW_ALL
+  );
 
-  const canViewTemplatesTab =
-    !isPlantManagerRole &&
-    (isAdminRole ||
-      hasPermission(
-        MaQuyen.SYSTEM_CONFIG,
-        MaQuyen.ROLE_MANAGE,
-        MaQuyen.AUDIT_VIEW
-      ));
+  const canViewTemplatesTab = hasPermission(
+    MaQuyen.SYSTEM_CONFIG,
+    MaQuyen.ROLE_MANAGE,
+    MaQuyen.AUDIT_VIEW
+  );
+
+  const isApprovalOnlyUser = canApproveAccounts && !canManageUsers;
 
   const defaultTabKey = useMemo(() => {
     if (canViewAccountsTab) return 'accounts';
@@ -1391,7 +1377,7 @@ export const SystemAdminView: React.FC = () => {
           Quản trị hệ thống
         </Title>
         <Paragraph type="secondary" style={{ margin: '4px 0 0 0' }}>
-          {isPlantManagerRole
+          {isApprovalOnlyUser
             ? 'Xem trạng thái tài khoản toàn xưởng và phê duyệt hoặc từ chối kích hoạt các đề xuất cấp tài khoản mới.'
             : 'Đề xuất cấp tài khoản, khóa/mở khóa, thiết lập vai trò phân quyền và tra cứu nhật ký hoạt động hệ thống.'}
         </Paragraph>

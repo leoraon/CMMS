@@ -106,66 +106,84 @@ export const MaintenanceView: React.FC = () => {
   const { user, hasPermission } = useAuthStore();
   const currentNhanVienId = user?.nhanVienId || '';
 
-  const isPlantManagerRole =
-    user?.vaiTroId === 2 || user?.tenVaiTro === 'Quản lý nhà máy';
-  const isOperatorRole =
-    user?.vaiTroId === 5 || user?.tenVaiTro === 'Người dùng thiết bị';
-
-  // Quyền thao tác theo vai trò
-  const canCreateRequest =
-    !isPlantManagerRole &&
-    hasPermission(MaQuyen.REQUEST_CREATE, MaQuyen.REQUEST_APPROVE);
-  const canApproveRequest =
-    !isPlantManagerRole && hasPermission(MaQuyen.REQUEST_APPROVE);
-  const canManagePlan =
-    !isPlantManagerRole &&
-    hasPermission(MaQuyen.CHECKLIST_MANAGE, MaQuyen.WO_CREATE_DISPATCH);
-  const canSyncPm =
-    !isPlantManagerRole &&
-    hasPermission(
-      MaQuyen.WO_CREATE_DISPATCH,
-      MaQuyen.CHECKLIST_MANAGE
-    );
-  const canDispatchWo =
-    !isPlantManagerRole && hasPermission(MaQuyen.WO_CREATE_DISPATCH);
-  const canExecuteWo =
-    !isPlantManagerRole &&
-    hasPermission(MaQuyen.WO_EXECUTE, MaQuyen.WO_CREATE_DISPATCH);
-  const canRecordChecklist =
-    !isPlantManagerRole &&
-    hasPermission(MaQuyen.CHECKLIST_RECORD, MaQuyen.WO_EXECUTE);
-  const canRecordIncident =
-    !isPlantManagerRole &&
-    hasPermission(MaQuyen.INCIDENT_REPORT_CREATE, MaQuyen.WO_EXECUTE);
-  const canSignAcceptance =
-    !isPlantManagerRole &&
-    hasPermission(MaQuyen.WO_ACCEPTANCE_SIGN, MaQuyen.WO_CREATE_DISPATCH);
-  const canPlanParts =
-    !isPlantManagerRole &&
-    hasPermission(MaQuyen.STOCK_PROPOSAL_CREATE, MaQuyen.WO_CREATE_DISPATCH);
-  const canDeclareParts =
-    !isPlantManagerRole &&
-    hasPermission(MaQuyen.MATERIAL_DECLARE, MaQuyen.WO_EXECUTE);
-  const canApproveOverdraft = hasPermission(
-    MaQuyen.STOCK_PROPOSAL_CREATE,
-    MaQuyen.STOCK_ADJUST_APPROVE,
+  // Quyền thao tác theo đúng mã Permission chuẩn
+  const canCreateRequest = hasPermission(MaQuyen.REQUEST_CREATE);
+  const canApproveRequest = hasPermission(MaQuyen.REQUEST_APPROVE);
+  const canManagePlan = hasPermission(
+    MaQuyen.CHECKLIST_MANAGE,
     MaQuyen.WO_CREATE_DISPATCH
   );
+  const canSyncPm = hasPermission(
+    MaQuyen.WO_CREATE_DISPATCH,
+    MaQuyen.CHECKLIST_MANAGE
+  );
+  const canDispatchWo = hasPermission(MaQuyen.WO_CREATE_DISPATCH);
+  const canExecuteWo = hasPermission(MaQuyen.WO_EXECUTE);
+  const canRecordChecklist = hasPermission(MaQuyen.CHECKLIST_RECORD);
+  const canRecordIncident = hasPermission(MaQuyen.INCIDENT_REPORT_CREATE);
+  const canSignAcceptance = hasPermission(
+    MaQuyen.WO_ACCEPTANCE_SIGN,
+    MaQuyen.WO_CREATE_DISPATCH
+  );
+  const canPlanParts = hasPermission(
+    MaQuyen.STOCK_PROPOSAL_CREATE,
+    MaQuyen.WO_CREATE_DISPATCH
+  );
+  const canDeclareParts = hasPermission(MaQuyen.MATERIAL_DECLARE);
+  const canApproveOverdraft = hasPermission(MaQuyen.STOCK_ADJUST_APPROVE);
+
+  const canViewRequestsTab = hasPermission(
+    MaQuyen.REQUEST_CREATE,
+    MaQuyen.REQUEST_APPROVE,
+    MaQuyen.WO_CREATE_DISPATCH,
+    MaQuyen.KPI_MONITOR,
+    MaQuyen.REPORT_VIEW_ALL
+  );
+  const canViewPlansTab = hasPermission(
+    MaQuyen.CHECKLIST_MANAGE,
+    MaQuyen.WO_CREATE_DISPATCH,
+    MaQuyen.KPI_MONITOR,
+    MaQuyen.REPORT_VIEW_ALL
+  );
+  const canViewWorkOrdersTab = hasPermission(
+    MaQuyen.WO_CREATE_DISPATCH,
+    MaQuyen.WO_EXECUTE,
+    MaQuyen.CHECKLIST_RECORD,
+    MaQuyen.INCIDENT_REPORT_CREATE,
+    MaQuyen.MATERIAL_DECLARE,
+    MaQuyen.WO_ACCEPTANCE_SIGN,
+    MaQuyen.KPI_MONITOR,
+    MaQuyen.REPORT_VIEW_ALL
+  );
+
+  const isOperatorRole =
+    hasPermission(MaQuyen.REQUEST_CREATE, MaQuyen.WO_ACCEPTANCE_SIGN) &&
+    !hasPermission(
+      MaQuyen.REQUEST_APPROVE,
+      MaQuyen.WO_CREATE_DISPATCH,
+      MaQuyen.WO_EXECUTE,
+      MaQuyen.KPI_MONITOR,
+      MaQuyen.REPORT_VIEW_ALL
+    );
 
   // Mặc định mở trực tiếp màn hình Lệnh bảo trì được phân công nếu là Kỹ thuật viên
   const isTechnicianOnly =
     !isOperatorRole &&
-    (user?.vaiTroId === 4 ||
-      user?.tenVaiTro === 'Kỹ thuật viên' ||
-      (hasPermission(MaQuyen.WO_EXECUTE) &&
-        !hasPermission(
-          MaQuyen.WO_CREATE_DISPATCH,
-          MaQuyen.REQUEST_APPROVE,
-          MaQuyen.CHECKLIST_MANAGE,
-          MaQuyen.KPI_MONITOR
-        )));
+    hasPermission(
+      MaQuyen.WO_EXECUTE,
+      MaQuyen.CHECKLIST_RECORD,
+      MaQuyen.INCIDENT_REPORT_CREATE,
+      MaQuyen.MATERIAL_DECLARE
+    ) &&
+    !hasPermission(
+      MaQuyen.WO_CREATE_DISPATCH,
+      MaQuyen.REQUEST_APPROVE,
+      MaQuyen.CHECKLIST_MANAGE,
+      MaQuyen.KPI_MONITOR,
+      MaQuyen.REPORT_VIEW_ALL
+    );
   const [activeTab, setActiveTab] = useState<string>(
-    isTechnicianOnly ? 'workorders' : 'requests'
+    isTechnicianOnly || !canViewRequestsTab ? 'workorders' : 'requests'
   );
 
   // Danh mục dùng chung
@@ -336,12 +354,30 @@ export const MaintenanceView: React.FC = () => {
   const loadCommonLookups = async () => {
     try {
       if (isOperatorRole) {
-        const [tbRes, slaRes] = await Promise.all([
+        const [tbRes, slaRes, nvRes] = await Promise.all([
           equipmentApi.search(),
           catalogApi.getMucUuTiens(),
+          catalogApi.getNhanViens(),
         ]);
         if (tbRes.success && tbRes.data) setDevices(tbRes.data);
         if (slaRes.success && slaRes.data) setSlas(slaRes.data);
+        if (nvRes.success && nvRes.data) setStaffList(nvRes.data);
+        return;
+      }
+
+      if (isTechnicianOnly) {
+        const [tbRes, slaRes, mlRes, ckRes, ptRes] = await Promise.all([
+          equipmentApi.search(),
+          catalogApi.getMucUuTiens(),
+          catalogApi.getMaLois(),
+          catalogApi.getMauChecklists(),
+          catalogApi.getPhuTungs(),
+        ]);
+        if (tbRes.success && tbRes.data) setDevices(tbRes.data);
+        if (slaRes.success && slaRes.data) setSlas(slaRes.data);
+        if (mlRes.success && mlRes.data) setMaLois(mlRes.data);
+        if (ckRes.success && ckRes.data) setChecklistTemplates(ckRes.data);
+        if (ptRes.success && ptRes.data) setSpareParts(ptRes.data);
         return;
       }
 
@@ -906,6 +942,17 @@ export const MaintenanceView: React.FC = () => {
         w.noiDungCongViec.toLowerCase().includes(kw)
     );
   }, [workOrders, woKeyword]);
+
+  const isAssignedToCurrentWo = useMemo(() => {
+    if (!woDetail || !currentNhanVienId) return false;
+    return woDetail.phanCong.some(
+      (p) =>
+        p.kyThuatVienId === currentNhanVienId &&
+        p.trangThaiPhanCong !== 'HuyDieuChuyen'
+    );
+  }, [woDetail, currentNhanVienId]);
+
+  const canActAsAssignedKtv = isAssignedToCurrentWo;
 
   const woStats = useMemo(() => {
     return {
@@ -2568,15 +2615,23 @@ export const MaintenanceView: React.FC = () => {
               <Button
                 type="primary"
                 size="small"
-                icon={canDispatchWo || canExecuteWo ? <ToolOutlined /> : <EyeOutlined />}
+                icon={
+                  canDispatchWo || canExecuteWo || canSignAcceptance ? (
+                    <ToolOutlined />
+                  ) : (
+                    <EyeOutlined />
+                  )
+                }
                 style={{ backgroundColor: '#008080', borderColor: '#008080' }}
                 onClick={() => handleOpenWoDetailModal(r.lenhBaoTriId)}
               >
                 {canDispatchWo
-                  ? 'Điều phối & Thực hiện'
+                  ? 'Điều phối & Đóng lệnh'
                   : canExecuteWo
                     ? 'Thực hiện lệnh'
-                    : 'Xem chi tiết'}
+                    : canSignAcceptance
+                      ? 'Chi tiết & Nghiệm thu'
+                      : 'Xem chi tiết'}
               </Button>
               {canReschedule && (
                 <Button
@@ -2751,7 +2806,7 @@ export const MaintenanceView: React.FC = () => {
                   label: `${d.thietBiId} — ${d.tenThietBi}`,
                 }))}
               />
-              {!isTechnicianOnly && (
+              {!isTechnicianOnly && !isOperatorRole && (
                 <Space size={6}>
                   <Switch
                     size="small"
@@ -2784,23 +2839,21 @@ export const MaintenanceView: React.FC = () => {
       <div>
         <Title level={3} style={{ margin: 0, color: '#0f294a' }}>
           {isOperatorRole
-            ? 'Gửi & Theo dõi Yêu cầu Báo hỏng'
+            ? 'Gửi Yêu cầu Báo hỏng & Nghiệm thu Bàn giao'
             : isTechnicianOnly
               ? 'Thực hiện Lệnh bảo trì được phân công'
               : 'Vận hành bảo trì'}
         </Title>
         <Paragraph type="secondary" style={{ margin: '4px 0 0 0' }}>
           {isOperatorRole
-            ? 'Gửi phiếu báo hỏng thiết bị đột xuất tại phân xưởng và theo dõi trực tiếp tiến độ tiếp nhận, xử lý khắc phục sự cố đối với các phiếu báo hỏng của bạn.'
+            ? 'Gửi phiếu báo hỏng thiết bị đột xuất tại phân xưởng, theo dõi tiến độ xử lý khắc phục sự cố và ký xác nhận nghiệm thu bàn giao thiết bị sau bảo trì.'
             : isTechnicianOnly
               ? 'Tiếp nhận và thực hiện trực tiếp các lệnh bảo trì được phân công cho bạn: ghi nhận mốc thời gian thực hiện, điền kết quả kiểm tra checklist định kỳ, lập báo cáo xử lý sự cố (chốt mã lỗi thực tế, nguyên nhân gốc rễ, biện pháp khắc phục) và khai báo vật tư thực dùng.'
               : 'Điều phối khép kín quy trình bảo trì sự cố đột xuất và bảo trì phòng ngừa định kỳ: tiếp nhận báo hỏng, giám sát thời hạn phản hồi SLA, lập kế hoạch định kỳ, phân công kỹ thuật viên, dự trù vật tư, thực hiện checklist/báo cáo sự cố và ký nghiệm thu đóng lệnh.'}
         </Paragraph>
       </div>
 
-      {isOperatorRole ? (
-        renderRequestsTab()
-      ) : isTechnicianOnly ? (
+      {isTechnicianOnly ? (
         renderWorkOrdersTab()
       ) : (
         <Tabs
@@ -2808,33 +2861,48 @@ export const MaintenanceView: React.FC = () => {
           onChange={(k) => setActiveTab(k)}
           size="large"
           items={[
-            {
-              key: 'requests',
-              label: (
-                <span>
-                  <AlertOutlined /> Tiếp nhận & Xử lý sự cố
-                </span>
-              ),
-              children: renderRequestsTab(),
-            },
-            {
-              key: 'plans',
-              label: (
-                <span>
-                  <ScheduleOutlined /> Kế hoạch bảo trì phòng ngừa
-                </span>
-              ),
-              children: renderPlansTab(),
-            },
-            {
-              key: 'workorders',
-              label: (
-                <span>
-                  <ToolOutlined /> Điều phối, Thực hiện & Nghiệm thu Lệnh
-                </span>
-              ),
-              children: renderWorkOrdersTab(),
-            },
+            ...(canViewRequestsTab
+              ? [
+                  {
+                    key: 'requests',
+                    label: (
+                      <span>
+                        <AlertOutlined /> Tiếp nhận & Xử lý sự cố
+                      </span>
+                    ),
+                    children: renderRequestsTab(),
+                  },
+                ]
+              : []),
+            ...(canViewPlansTab
+              ? [
+                  {
+                    key: 'plans',
+                    label: (
+                      <span>
+                        <ScheduleOutlined /> Kế hoạch bảo trì phòng ngừa
+                      </span>
+                    ),
+                    children: renderPlansTab(),
+                  },
+                ]
+              : []),
+            ...(canViewWorkOrdersTab
+              ? [
+                  {
+                    key: 'workorders',
+                    label: (
+                      <span>
+                        <ToolOutlined />{' '}
+                        {isOperatorRole
+                          ? 'Lệnh bảo trì & Ký nghiệm thu bàn giao'
+                          : 'Điều phối, Thực hiện & Nghiệm thu Lệnh'}
+                      </span>
+                    ),
+                    children: renderWorkOrdersTab(),
+                  },
+                ]
+              : []),
           ]}
         />
       )}
@@ -3579,6 +3647,7 @@ export const MaintenanceView: React.FC = () => {
                 {/* Nhóm nút điều khiển trạng thái lệnh */}
                 <Space wrap size={8}>
                   {canExecuteWo &&
+                    canActAsAssignedKtv &&
                     ['MoiTao', 'DaPhanCong'].includes(woDetail.trangThaiLenh) && (
                       <Button
                         type="primary"
@@ -3590,27 +3659,32 @@ export const MaintenanceView: React.FC = () => {
                       </Button>
                     )}
 
-                  {canExecuteWo && woDetail.trangThaiLenh === 'DangThucHien' && (
-                    <Button
-                      icon={<PauseCircleOutlined />}
-                      onClick={() => setPauseModalOpen(true)}
-                    >
-                      Tạm dừng
-                    </Button>
-                  )}
-
-                  {canExecuteWo && woDetail.trangThaiLenh === 'TamDung' && (
-                    <Button
-                      type="primary"
-                      icon={<PlayCircleOutlined />}
-                      style={{ backgroundColor: '#008080', borderColor: '#008080' }}
-                      onClick={handleResumeWo}
-                    >
-                      Tiếp tục thực hiện
-                    </Button>
-                  )}
+                  {canExecuteWo &&
+                    canActAsAssignedKtv &&
+                    woDetail.trangThaiLenh === 'DangThucHien' && (
+                      <Button
+                        icon={<PauseCircleOutlined />}
+                        onClick={() => setPauseModalOpen(true)}
+                      >
+                        Tạm dừng
+                      </Button>
+                    )}
 
                   {canExecuteWo &&
+                    canActAsAssignedKtv &&
+                    woDetail.trangThaiLenh === 'TamDung' && (
+                      <Button
+                        type="primary"
+                        icon={<PlayCircleOutlined />}
+                        style={{ backgroundColor: '#008080', borderColor: '#008080' }}
+                        onClick={handleResumeWo}
+                      >
+                        Tiếp tục thực hiện
+                      </Button>
+                    )}
+
+                  {canExecuteWo &&
+                    canActAsAssignedKtv &&
                     ['DangThucHien', 'TamDung'].includes(woDetail.trangThaiLenh) && (
                       <Button
                         type="primary"
@@ -4021,6 +4095,7 @@ export const MaintenanceView: React.FC = () => {
                                 const cur = ckInputValues[r.hangMucId] || {};
                                 const isReadOnly =
                                   !canRecordChecklist ||
+                                  !canActAsAssignedKtv ||
                                   ['DaNghiemThu', 'DaDong', 'DaHuy'].includes(
                                     woDetail.trangThaiLenh
                                   );
@@ -4116,6 +4191,7 @@ export const MaintenanceView: React.FC = () => {
                                 const cur = ckInputValues[r.hangMucId] || {};
                                 const isReadOnly =
                                   !canRecordChecklist ||
+                                  !canActAsAssignedKtv ||
                                   ['DaNghiemThu', 'DaDong', 'DaHuy'].includes(
                                     woDetail.trangThaiLenh
                                   );
@@ -4141,6 +4217,7 @@ export const MaintenanceView: React.FC = () => {
                         />
 
                         {canRecordChecklist &&
+                          canActAsAssignedKtv &&
                           !['DaNghiemThu', 'DaDong', 'DaHuy'].includes(
                             woDetail.trangThaiLenh
                           ) && (
@@ -4168,6 +4245,7 @@ export const MaintenanceView: React.FC = () => {
                         onFinish={handleSaveIncidentReport}
                         disabled={
                           !canRecordIncident ||
+                          !canActAsAssignedKtv ||
                           ['DaNghiemThu', 'DaDong', 'DaHuy'].includes(
                             woDetail.trangThaiLenh
                           )
@@ -4363,6 +4441,7 @@ export const MaintenanceView: React.FC = () => {
                         </Row>
 
                         {canRecordIncident &&
+                          canActAsAssignedKtv &&
                           !['DaNghiemThu', 'DaDong', 'DaHuy'].includes(
                             woDetail.trangThaiLenh
                           ) && (
@@ -4615,6 +4694,7 @@ export const MaintenanceView: React.FC = () => {
                               extra={
                                 <Space wrap size={6}>
                                   {canDeclareParts &&
+                                    canActAsAssignedKtv &&
                                     ['DangDuTru', 'DaKhaiBaoThucDung'].includes(
                                       px.trangThaiPhieu
                                     ) &&

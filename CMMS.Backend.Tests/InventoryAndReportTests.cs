@@ -64,7 +64,13 @@ public class InventoryAndReportTests
         var yc = new YeuCauService(h.Db, null!);
         var ycRes = await yc.TaoYeuCauAsync(new TaoSuaYeuCauReq { ThietBiId = "TB-CNC-01", MoTaTrieuChung = "Hư ổ bi", MayDangDung = false, MucUuTienDeXuatId = 2 }, "NV013");
         await yc.DuyetHoacTuChoiAsync(ycRes.Data!.YeuCauId, new DuyetYeuCauReq { LaPheDuyet = true, MaLoiId = "LOI-QUA-NHIET", MucUuTienChinhThucId = 2, HuongXuLy = CmmsConstants.HuongXuLy.SuaChuaTheoKeHoach }, "NV002");
-        var wo = (await lenhSvc.TaoLenhTuYeuCauAsync(new TaoLenhTuYeuCauReq { YeuCauId = ycRes.Data.YeuCauId, NoiDungCongViec = "Thay bi", ThoiGianDuKienBatDau = DateTime.Now, ThoiGianDuKienKetThuc = DateTime.Now.AddHours(2) }, "NV002", 3)).Data!;
+        var baseStart = DateTime.Today.AddDays(1).AddHours(8);
+        var wo = (await lenhSvc.TaoLenhTuYeuCauAsync(new TaoLenhTuYeuCauReq { YeuCauId = ycRes.Data.YeuCauId, NoiDungCongViec = "Thay bi", ThoiGianDuKienBatDau = baseStart, ThoiGianDuKienKetThuc = baseStart.AddHours(2) }, "NV002", 3)).Data!;
+
+        Assert.True((await lenhSvc.PhanCongKtvAsync(wo.LenhBaoTriId, new PhanCongKtvReq
+        {
+            KyThuatVienId = "NV003", KhungGioBatDau = baseStart, KhungGioKetThuc = baseStart.AddHours(2)
+        }, "NV002")).Success);
 
         var phieu = await kho.TaoPhieuDuTruAsync(new TaoPhieuDuTruReq
         {

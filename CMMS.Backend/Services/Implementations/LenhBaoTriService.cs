@@ -516,6 +516,16 @@ public class LenhBaoTriService(
         if (lenh.TrangThaiLenh is not (CmmsConstants.TrangThaiLenh.DaPhanCong or CmmsConstants.TrangThaiLenh.MoiTao))
             return ApiResponse<bool>.Fail($"Không thể bắt đầu lệnh đang ở trạng thái '{lenh.TrangThaiLenh}'.");
 
+        if (string.IsNullOrWhiteSpace(actorNhanVienId))
+            return ApiResponse<bool>.Fail("Không xác định được kỹ thuật viên thực hiện lệnh.");
+
+        var actorAssignment = lenh.PhanCongKtvs.FirstOrDefault(p =>
+            p.KyThuatVienId == actorNhanVienId
+            && (p.TrangThaiPhanCong == CmmsConstants.TrangThaiPhanCong.DaGiao
+                || p.TrangThaiPhanCong == CmmsConstants.TrangThaiPhanCong.DangLam));
+        if (actorAssignment == null)
+            return ApiResponse<bool>.Fail("Bạn chưa được phân công (hoặc lượt phân công đã bị hủy/điều chuyển) nên không có quyền bắt đầu thực hiện lệnh bảo trì này.");
+
         var toStart = lenh.PhanCongKtvs
             .Where(p => p.TrangThaiPhanCong == CmmsConstants.TrangThaiPhanCong.DaGiao)
             .ToList();
@@ -566,7 +576,7 @@ public class LenhBaoTriService(
         }
     }
 
-    public async Task<ApiResponse<bool>> TamDungLenhAsync(string lenhBaoTriId, TamDungLenhReq req)
+    public async Task<ApiResponse<bool>> TamDungLenhAsync(string lenhBaoTriId, TamDungLenhReq req, string? actorNhanVienId = null)
     {
         var lenh = await db.LENH_BAO_TRI.Include(l => l.PhanCongKtvs).FirstOrDefaultAsync(l => l.LenhBaoTriId == lenhBaoTriId);
         if (lenh == null) return ApiResponse<bool>.Fail("Không tìm thấy lệnh bảo trì.");
@@ -574,6 +584,16 @@ public class LenhBaoTriService(
             return ApiResponse<bool>.Fail("Chỉ được tạm dừng lệnh đang thực hiện.");
         if (string.IsNullOrWhiteSpace(req.LyDoTamDung))
             return ApiResponse<bool>.Fail("Bắt buộc nhập lý do tạm dừng lệnh.");
+
+        if (!string.IsNullOrWhiteSpace(actorNhanVienId))
+        {
+            bool isAssigned = lenh.PhanCongKtvs.Any(p =>
+                p.KyThuatVienId == actorNhanVienId
+                && (p.TrangThaiPhanCong == CmmsConstants.TrangThaiPhanCong.DangLam
+                    || p.TrangThaiPhanCong == CmmsConstants.TrangThaiPhanCong.DaGiao));
+            if (!isAssigned)
+                return ApiResponse<bool>.Fail("Bạn không phải là kỹ thuật viên đang được phân công thực hiện lệnh bảo trì này nên không thể tạm dừng.");
+        }
 
         lenh.TrangThaiLenh = CmmsConstants.TrangThaiLenh.TamDung;
         lenh.LyDoTamDung = req.LyDoTamDung.Trim();
@@ -583,7 +603,7 @@ public class LenhBaoTriService(
         return ApiResponse<bool>.Ok(true, "Đã tạm dừng lệnh bảo trì.");
     }
 
-    public async Task<ApiResponse<bool>> TiepTucLenhAsync(string lenhBaoTriId)
+    public async Task<ApiResponse<bool>> TiepTucLenhAsync(string lenhBaoTriId, string? actorNhanVienId = null)
     {
         var lenh = await db.LENH_BAO_TRI
             .Include(l => l.ThietBi)
@@ -599,8 +619,15 @@ public class LenhBaoTriService(
             .Where(p => p.TrangThaiPhanCong is CmmsConstants.TrangThaiPhanCong.DaGiao or CmmsConstants.TrangThaiPhanCong.DangLam)
             .ToList();
 
-        if (lenh.PhanCongKtvs.Count > 0 && activeAssignments.Count == 0)
+        if (activeAssignments.Count == 0)
             return ApiResponse<bool>.Fail("Toàn bộ phân công kỹ thuật viên của lệnh đã bị điều chuyển hoặc hủy. Vui lòng phân công lại KTV trước khi tiếp tục.");
+
+        if (!string.IsNullOrWhiteSpace(actorNhanVienId))
+        {
+            bool isAssigned = activeAssignments.Any(p => p.KyThuatVienId == actorNhanVienId);
+            if (!isAssigned)
+                return ApiResponse<bool>.Fail("Bạn không phải là kỹ thuật viên đang được phân công thực hiện lệnh bảo trì này nên không thể tiếp tục thực hiện.");
+        }
 
         foreach (var pc in activeAssignments)
         {
@@ -632,12 +659,25 @@ public class LenhBaoTriService(
         return ApiResponse<bool>.Ok(true, "Đã tiếp tục thực hiện lệnh bảo trì.");
     }
 
-    public async Task<ApiResponse<bool>> KetThucLenhAsync(string lenhBaoTriId, KetThucLenhReq req)
+    public async Task<ApiResponse<bool>> KetThucLenhAsync(string lenhBaoTriId, KetThucLenhReq req, string? actorNhanVienId = null)
     {
         var lenh = await db.LENH_BAO_TRI.Include(l => l.PhanCongKtvs).FirstOrDefaultAsync(l => l.LenhBaoTriId == lenhBaoTriId);
         if (lenh == null) return ApiResponse<bool>.Fail("Không tìm thấy lệnh bảo trì.");
         if (lenh.TrangThaiLenh is not (CmmsConstants.TrangThaiLenh.DangThucHien or CmmsConstants.TrangThaiLenh.TamDung))
             return ApiResponse<bool>.Fail("Chỉ có thể kết thúc lệnh đang thực hiện hoặc tạm dừng.");
+
+        var activeAssignments = lenh.PhanCongKtvs
+            .Where(p => p.TrangThaiPhanCong != CmmsConstants.TrangThaiPhanCong.HuyDieuChuyen)
+            .ToList();
+        if (activeAssignments.Count == 0)
+            return ApiResponse<bool>.Fail("Lệnh bảo trì chưa có kỹ thuật viên được phân công hợp lệ để kết thúc.");
+
+        if (!string.IsNullOrWhiteSpace(actorNhanVienId))
+        {
+            bool isAssigned = activeAssignments.Any(p => p.KyThuatVienId == actorNhanVienId);
+            if (!isAssigned)
+                return ApiResponse<bool>.Fail("Bạn không phải là kỹ thuật viên được phân công thực hiện lệnh bảo trì này nên không thể kết thúc lệnh.");
+        }
 
         var now = LocalNow;
         var actualStart = req.ThoiDiemThucTeBatDau ?? lenh.ThoiDiemThucTeBatDau ?? now;
@@ -681,12 +721,18 @@ public class LenhBaoTriService(
     public async Task<ApiResponse<List<KetQuaChecklistDto>>> LuuKetQuaChecklistAsync(
         string lenhBaoTriId, List<KetQuaChecklistItemReq> items, string ktvId)
     {
-        var lenh = await db.LENH_BAO_TRI.Include(l => l.KetQuaChecklists).FirstOrDefaultAsync(l => l.LenhBaoTriId == lenhBaoTriId);
+        var lenh = await db.LENH_BAO_TRI
+            .Include(l => l.KetQuaChecklists)
+            .Include(l => l.PhanCongKtvs)
+            .FirstOrDefaultAsync(l => l.LenhBaoTriId == lenhBaoTriId);
         if (lenh == null) return ApiResponse<List<KetQuaChecklistDto>>.Fail("Không tìm thấy lệnh bảo trì.");
         if (lenh.LoaiLenh != CmmsConstants.LoaiLenh.BaoTriPhongNgua)
             return ApiResponse<List<KetQuaChecklistDto>>.Fail("Chỉ lệnh bảo trì phòng ngừa định kỳ mới ghi nhận kết quả Checklist.");
         if (lenh.TrangThaiLenh is CmmsConstants.TrangThaiLenh.DaDong or CmmsConstants.TrangThaiLenh.DaHuy or CmmsConstants.TrangThaiLenh.DaNghiemThu)
             return ApiResponse<List<KetQuaChecklistDto>>.Fail("Lệnh đã nghiệm thu/đóng/hủy, không thể cập nhật kết quả checklist.");
+        if (string.IsNullOrWhiteSpace(ktvId) || !lenh.PhanCongKtvs.Any(p =>
+            p.KyThuatVienId == ktvId && p.TrangThaiPhanCong != CmmsConstants.TrangThaiPhanCong.HuyDieuChuyen))
+            return ApiResponse<List<KetQuaChecklistDto>>.Fail("Bạn không phải là kỹ thuật viên được phân công vào lệnh bảo trì này nên không được phép ghi nhận kết quả Checklist.");
         if (items.Count == 0)
             return ApiResponse<List<KetQuaChecklistDto>>.Fail("Danh sách kết quả checklist trống.");
         if (items.Select(i => i.HangMucId).Distinct().Count() != items.Count)
@@ -775,12 +821,18 @@ public class LenhBaoTriService(
     public async Task<ApiResponse<BaoCaoSuCoDto>> LuuBaoCaoSuCoAsync(
         string lenhBaoTriId, BaoCaoSuCoUpsertReq req, string ktvId)
     {
-        var lenh = await db.LENH_BAO_TRI.Include(l => l.BaoCaoSuCo).FirstOrDefaultAsync(l => l.LenhBaoTriId == lenhBaoTriId);
+        var lenh = await db.LENH_BAO_TRI
+            .Include(l => l.BaoCaoSuCo)
+            .Include(l => l.PhanCongKtvs)
+            .FirstOrDefaultAsync(l => l.LenhBaoTriId == lenhBaoTriId);
         if (lenh == null) return ApiResponse<BaoCaoSuCoDto>.Fail("Không tìm thấy lệnh bảo trì.");
         if (lenh.LoaiLenh != CmmsConstants.LoaiLenh.BaoTriSuCo)
             return ApiResponse<BaoCaoSuCoDto>.Fail("Chỉ lệnh bảo trì sự cố mới được lập Báo cáo sự cố.");
         if (lenh.TrangThaiLenh is CmmsConstants.TrangThaiLenh.DaDong or CmmsConstants.TrangThaiLenh.DaHuy or CmmsConstants.TrangThaiLenh.DaNghiemThu)
             return ApiResponse<BaoCaoSuCoDto>.Fail("Lệnh đã nghiệm thu/đóng/hủy, không thể chỉnh sửa báo cáo sự cố.");
+        if (string.IsNullOrWhiteSpace(ktvId) || !lenh.PhanCongKtvs.Any(p =>
+            p.KyThuatVienId == ktvId && p.TrangThaiPhanCong != CmmsConstants.TrangThaiPhanCong.HuyDieuChuyen))
+            return ApiResponse<BaoCaoSuCoDto>.Fail("Bạn không phải là kỹ thuật viên được phân công vào lệnh sửa chữa này nên không được phép lập Báo cáo xử lý sự cố.");
 
         if (!await db.DANH_MUC_MA_LOI.AnyAsync(m => m.MaLoiId == req.MaLoiChinhThucId))
             return ApiResponse<BaoCaoSuCoDto>.Fail("Mã lỗi chính thức không tồn tại.");
@@ -820,9 +872,12 @@ public class LenhBaoTriService(
         return ApiResponse<BaoCaoSuCoDto>.Ok(detail.Data!.BaoCaoSuCo!, "Đã lưu báo cáo xử lý sự cố.");
     }
 
-    public async Task<ApiResponse<bool>> NghiemThuLenhAsync(string lenhBaoTriId, NghiemThuLenhReq req)
+    public async Task<ApiResponse<bool>> NghiemThuLenhAsync(
+        string lenhBaoTriId, NghiemThuLenhReq req, string? actorNhanVienId = null, bool canDispatchWo = false)
     {
-        var lenh = await db.LENH_BAO_TRI.FindAsync(lenhBaoTriId);
+        var lenh = await db.LENH_BAO_TRI
+            .Include(l => l.PhanCongKtvs)
+            .FirstOrDefaultAsync(l => l.LenhBaoTriId == lenhBaoTriId);
         if (lenh == null) return ApiResponse<bool>.Fail("Không tìm thấy lệnh bảo trì.");
         if (lenh.TrangThaiLenh != CmmsConstants.TrangThaiLenh.DaHoanThanh)
             return ApiResponse<bool>.Fail("Chỉ được lập biên bản nghiệm thu khi lệnh đã ở trạng thái DaHoanThanh.");
@@ -860,11 +915,28 @@ public class LenhBaoTriService(
             return ApiResponse<bool>.Fail("Tình trạng sau bảo trì không hợp lệ (chọn DatChuan hoặc CanTheoDoi).");
 
         var banGiaoId = req.NguoiBanGiaoId?.Trim() ?? string.Empty;
-        var kyNhanId = req.NguoiKyNhanId?.Trim() ?? string.Empty;
+        var kyNhanId = !string.IsNullOrWhiteSpace(req.NguoiKyNhanId)
+            ? req.NguoiKyNhanId.Trim()
+            : (actorNhanVienId?.Trim() ?? string.Empty);
+
+        if (!canDispatchWo
+            && !string.IsNullOrWhiteSpace(actorNhanVienId)
+            && !string.IsNullOrWhiteSpace(req.NguoiKyNhanId)
+            && !string.Equals(req.NguoiKyNhanId.Trim(), actorNhanVienId.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return ApiResponse<bool>.Fail("Người ký nhận nghiệm thu phải trùng khớp với tài khoản người dùng đang đăng nhập.");
+        }
+
         if (string.IsNullOrWhiteSpace(banGiaoId) || string.IsNullOrWhiteSpace(kyNhanId))
             return ApiResponse<bool>.Fail("Bắt buộc chọn người bàn giao và người ký nhận nghiệm thu.");
         if (banGiaoId == kyNhanId)
             return ApiResponse<bool>.Fail("Người bàn giao và người ký nhận nghiệm thu phải là hai nhân sự khác nhau.");
+
+        if (lenh.PhanCongKtvs.Count > 0
+            && !lenh.PhanCongKtvs.Any(p => p.KyThuatVienId == banGiaoId && p.TrangThaiPhanCong != CmmsConstants.TrangThaiPhanCong.HuyDieuChuyen))
+        {
+            return ApiResponse<bool>.Fail("Kỹ thuật viên bàn giao phải là nhân sự đã được phân công thực hiện lệnh bảo trì này.");
+        }
 
         var bg = await db.NHAN_VIEN.FindAsync(banGiaoId);
         var kn = await db.NHAN_VIEN.FindAsync(kyNhanId);

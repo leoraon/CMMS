@@ -341,10 +341,11 @@ public class KhoService(
         }
     }
 
-    public async Task<ApiResponse<List<PhieuDuTruXuatDto>>> GetPhieuXuatByLenhAsync(string? lenhBaoTriId, string? trangThai)
+    public async Task<ApiResponse<List<PhieuDuTruXuatDto>>> GetPhieuXuatByLenhAsync(string? lenhBaoTriId, string? trangThai, string? ktvId = null)
     {
         var q = db.PHIEU_DU_TRU_XUAT_DUNG.AsNoTracking()
             .Include(p => p.LenhBaoTri).ThenInclude(l => l.ThietBi)
+            .Include(p => p.LenhBaoTri).ThenInclude(l => l.PhanCongKtvs)
             .Include(p => p.NguoiLapDuTru)
             .Include(p => p.NguoiKhaiBao)
             .Include(p => p.NguoiDuyetVuot)
@@ -354,6 +355,11 @@ public class KhoService(
 
         if (!string.IsNullOrWhiteSpace(lenhBaoTriId)) q = q.Where(p => p.LenhBaoTriId == lenhBaoTriId);
         if (!string.IsNullOrWhiteSpace(trangThai)) q = q.Where(p => p.TrangThaiPhieu == trangThai);
+        if (!string.IsNullOrWhiteSpace(ktvId))
+        {
+            q = q.Where(p => p.LenhBaoTri.PhanCongKtvs.Any(pc =>
+                pc.KyThuatVienId == ktvId && pc.TrangThaiPhanCong != CmmsConstants.TrangThaiPhanCong.HuyDieuChuyen));
+        }
 
         var list = await q.OrderByDescending(p => p.ThoiDiemLap).ToListAsync();
         return ApiResponse<List<PhieuDuTruXuatDto>>.Ok(list.Select(MapPhieuXuatDto).ToList());
@@ -458,7 +464,7 @@ public class KhoService(
     public async Task<ApiResponse<PhieuDuTruXuatDto>> KhaiBaoThucDungAsync(string phieuXuatId, KhaiBaoThucDungReq req, string ktvId)
     {
         var phieu = await db.PHIEU_DU_TRU_XUAT_DUNG
-            .Include(p => p.LenhBaoTri)
+            .Include(p => p.LenhBaoTri).ThenInclude(l => l.PhanCongKtvs)
             .Include(p => p.ChiTiets)
             .FirstOrDefaultAsync(p => p.PhieuXuatId == phieuXuatId);
         if (phieu == null) return ApiResponse<PhieuDuTruXuatDto>.Fail("Không tìm thấy phiếu xuất dùng.");
@@ -466,6 +472,9 @@ public class KhoService(
             return ApiResponse<PhieuDuTruXuatDto>.Fail("Lệnh bảo trì đã đóng hoặc hủy, không thể khai báo thực dùng.");
         if (phieu.TrangThaiPhieu is not (CmmsConstants.TrangThaiPhieuXuat.DangDuTru or CmmsConstants.TrangThaiPhieuXuat.DaKhaiBaoThucDung))
             return ApiResponse<PhieuDuTruXuatDto>.Fail($"Không thể khai báo thực dùng khi phiếu ở trạng thái '{phieu.TrangThaiPhieu}'.");
+        if (string.IsNullOrWhiteSpace(ktvId) || !phieu.LenhBaoTri.PhanCongKtvs.Any(p =>
+            p.KyThuatVienId == ktvId && p.TrangThaiPhanCong != CmmsConstants.TrangThaiPhanCong.HuyDieuChuyen))
+            return ApiResponse<PhieuDuTruXuatDto>.Fail("Bạn không phải là kỹ thuật viên được phân công thực hiện lệnh bảo trì của phiếu này nên không được phép khai báo vật tư thực dùng.");
         if (req.ChiTiet.Count == 0)
             return ApiResponse<PhieuDuTruXuatDto>.Fail("Danh sách khai báo thực dùng không được trống.");
         if (req.ChiTiet.Select(x => x.PhuTungId).Distinct().Count() != req.ChiTiet.Count)

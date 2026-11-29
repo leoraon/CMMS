@@ -18,7 +18,7 @@ public interface IKhoService
     Task<ApiResponse<PhieuCapNhatTonKhoDto>> TaoPhieuCapNhatTonKhoAsync(TaoPhieuCapNhatTonKhoReq req, string nguoiLapId);
     Task<ApiResponse<bool>> XacNhanCapNhatTonKhoAsync(string phieuId, bool laXacNhan, string nguoiXacNhanId, int actorTaiKhoanId);
 
-    Task<ApiResponse<List<PhieuDuTruXuatDto>>> GetPhieuXuatByLenhAsync(string? lenhBaoTriId, string? trangThai);
+    Task<ApiResponse<List<PhieuDuTruXuatDto>>> GetPhieuXuatByLenhAsync(string? lenhBaoTriId, string? trangThai, string? ktvId = null);
     Task<ApiResponse<PhieuDuTruXuatDto>> TaoPhieuDuTruAsync(TaoPhieuDuTruReq req, string nguoiLapId);
     Task<ApiResponse<bool>> HuyPhieuDuTruAsync(string phieuXuatId);
     Task<ApiResponse<PhieuDuTruXuatDto>> KhaiBaoThucDungAsync(string phieuXuatId, KhaiBaoThucDungReq req, string ktvId);

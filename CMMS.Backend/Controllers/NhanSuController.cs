@@ -12,10 +12,28 @@ namespace CMMS.Backend.Controllers;
 public class NhanSuController(INhanSuService svc) : ApiControllerBase
 {
     [HttpGet("nhanvien")]
+    [RequirePermission(
+        MaQuyen.USER_MANAGE,
+        MaQuyen.ACCOUNT_APPROVE,
+        MaQuyen.ROLE_MANAGE,
+        MaQuyen.AUDIT_VIEW,
+        MaQuyen.WO_CREATE_DISPATCH,
+        MaQuyen.WO_ACCEPTANCE_SIGN,
+        MaQuyen.REPORT_MAINTENANCE_VIEW,
+        MaQuyen.REPORT_VIEW_ALL,
+        MaQuyen.KPI_MONITOR)]
     public async Task<IActionResult> GetNhanViens([FromQuery] string? keyword, [FromQuery] string? donViId, [FromQuery] string? trangThai)
         => FromResult(await svc.GetNhanViensAsync(keyword, donViId, trangThai));
 
     [HttpGet("nhanvien/ky-thuat-vien")]
+    [RequirePermission(
+        MaQuyen.USER_MANAGE,
+        MaQuyen.WO_CREATE_DISPATCH,
+        MaQuyen.DEVICE_MANAGE,
+        MaQuyen.CHECKLIST_MANAGE,
+        MaQuyen.REPORT_MAINTENANCE_VIEW,
+        MaQuyen.REPORT_VIEW_ALL,
+        MaQuyen.KPI_MONITOR)]
     public async Task<IActionResult> GetKyThuatViens()
         => FromResult(await svc.GetKyThuatViensAsync());
 

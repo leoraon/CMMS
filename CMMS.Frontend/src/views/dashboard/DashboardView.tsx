@@ -112,9 +112,6 @@ export const DashboardView: React.FC = () => {
     );
   }, [summary]);
 
-  const isOperatorRole =
-    user?.vaiTroId === 5 || user?.tenVaiTro === 'Người dùng thiết bị';
-
   const FEATURE_CARDS: SystemFeatureCard[] = [
     {
       key: 'system',
@@ -123,15 +120,13 @@ export const DashboardView: React.FC = () => {
       route: '/system',
       color: '#1890ff',
       isReady: true,
-      hasAccess:
-        !isOperatorRole &&
-        hasPermission(
-          MaQuyen.USER_MANAGE,
-          MaQuyen.ACCOUNT_APPROVE,
-          MaQuyen.ROLE_MANAGE,
-          MaQuyen.AUDIT_VIEW,
-          MaQuyen.SYSTEM_CONFIG
-        ),
+      hasAccess: hasPermission(
+        MaQuyen.USER_MANAGE,
+        MaQuyen.ACCOUNT_APPROVE,
+        MaQuyen.ROLE_MANAGE,
+        MaQuyen.AUDIT_VIEW,
+        MaQuyen.SYSTEM_CONFIG
+      ),
     },
     {
       key: 'catalog',
@@ -140,21 +135,20 @@ export const DashboardView: React.FC = () => {
       route: '/catalog',
       color: '#722ed1',
       isReady: true,
-      hasAccess:
-        !isOperatorRole &&
-        hasPermission(
-          MaQuyen.USER_MANAGE,
-          MaQuyen.SYSTEM_CONFIG,
-          MaQuyen.DEVICE_MANAGE,
-          MaQuyen.REQUEST_APPROVE,
-          MaQuyen.CHECKLIST_MANAGE,
-          MaQuyen.WO_CREATE_DISPATCH,
-          MaQuyen.STOCK_PROPOSAL_CREATE,
-          MaQuyen.REPORT_VIEW_ALL,
-          MaQuyen.KPI_MONITOR,
-          MaQuyen.WO_EXECUTE,
-          MaQuyen.CHECKLIST_RECORD
-        ),
+      hasAccess: hasPermission(
+        MaQuyen.USER_MANAGE,
+        MaQuyen.SYSTEM_CONFIG,
+        MaQuyen.DEVICE_MANAGE,
+        MaQuyen.REQUEST_APPROVE,
+        MaQuyen.CHECKLIST_MANAGE,
+        MaQuyen.WO_CREATE_DISPATCH,
+        MaQuyen.STOCK_PROPOSAL_CREATE,
+        MaQuyen.STOCK_ADJUST_APPROVE,
+        MaQuyen.REPORT_VIEW_ALL,
+        MaQuyen.KPI_MONITOR,
+        MaQuyen.WO_EXECUTE,
+        MaQuyen.CHECKLIST_RECORD
+      ),
     },
     {
       key: 'equipment',
@@ -166,8 +160,6 @@ export const DashboardView: React.FC = () => {
       hasAccess: hasPermission(
         MaQuyen.DEVICE_MANAGE,
         MaQuyen.DEVICE_STATUS_VIEW,
-        MaQuyen.USER_MANAGE,
-        MaQuyen.SYSTEM_CONFIG,
         MaQuyen.REPORT_VIEW_ALL,
         MaQuyen.KPI_MONITOR,
         MaQuyen.WO_EXECUTE,
@@ -202,17 +194,15 @@ export const DashboardView: React.FC = () => {
       route: '/inventory',
       color: '#13c2c2',
       isReady: true,
-      hasAccess:
-        !isOperatorRole &&
-        hasPermission(
-          MaQuyen.STOCK_PROPOSAL_CREATE,
-          MaQuyen.STOCK_ADJUST_APPROVE,
-          MaQuyen.WO_CREATE_DISPATCH,
-          MaQuyen.MATERIAL_DECLARE,
-          MaQuyen.WO_EXECUTE,
-          MaQuyen.KPI_MONITOR,
-          MaQuyen.REPORT_VIEW_ALL
-        ),
+      hasAccess: hasPermission(
+        MaQuyen.STOCK_PROPOSAL_CREATE,
+        MaQuyen.STOCK_ADJUST_APPROVE,
+        MaQuyen.WO_CREATE_DISPATCH,
+        MaQuyen.MATERIAL_DECLARE,
+        MaQuyen.WO_EXECUTE,
+        MaQuyen.KPI_MONITOR,
+        MaQuyen.REPORT_VIEW_ALL
+      ),
     },
     {
       key: 'reports',
@@ -221,14 +211,12 @@ export const DashboardView: React.FC = () => {
       route: '/reports',
       color: '#eb2f96',
       isReady: true,
-      hasAccess:
-        !isOperatorRole &&
-        hasPermission(
-          MaQuyen.KPI_MONITOR,
-          MaQuyen.REPORT_VIEW_ALL,
-          MaQuyen.REPORT_MAINTENANCE_VIEW,
-          MaQuyen.WO_CREATE_DISPATCH
-        ),
+      hasAccess: hasPermission(
+        MaQuyen.KPI_MONITOR,
+        MaQuyen.REPORT_VIEW_ALL,
+        MaQuyen.REPORT_MAINTENANCE_VIEW,
+        MaQuyen.WO_CREATE_DISPATCH
+      ),
     },
   ];
 

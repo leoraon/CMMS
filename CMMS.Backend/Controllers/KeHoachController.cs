@@ -12,6 +12,14 @@ namespace CMMS.Backend.Controllers;
 public class KeHoachController(IKeHoachService svc) : ApiControllerBase
 {
     [HttpGet]
+    [RequirePermission(
+        MaQuyen.CHECKLIST_MANAGE,
+        MaQuyen.WO_CREATE_DISPATCH,
+        MaQuyen.WO_EXECUTE,
+        MaQuyen.CHECKLIST_RECORD,
+        MaQuyen.REPORT_MAINTENANCE_VIEW,
+        MaQuyen.REPORT_VIEW_ALL,
+        MaQuyen.KPI_MONITOR)]
     public async Task<IActionResult> GetAll([FromQuery] string? thietBiId, [FromQuery] string? trangThai, [FromQuery] bool chiQuaHan = false)
         => FromResult(await svc.GetAllAsync(thietBiId, trangThai, chiQuaHan));
 
@@ -31,10 +39,26 @@ public class KeHoachController(IKeHoachService svc) : ApiControllerBase
         => FromResult(await svc.UpdateTrangThaiAsync(id, trangThaiMoi));
 
     [HttpGet("{id}/lich-su")]
+    [RequirePermission(
+        MaQuyen.CHECKLIST_MANAGE,
+        MaQuyen.WO_CREATE_DISPATCH,
+        MaQuyen.WO_EXECUTE,
+        MaQuyen.CHECKLIST_RECORD,
+        MaQuyen.REPORT_MAINTENANCE_VIEW,
+        MaQuyen.REPORT_VIEW_ALL,
+        MaQuyen.KPI_MONITOR)]
     public async Task<IActionResult> GetLichSu(string id)
         => FromResult(await svc.GetLichSuKyAsync(id));
 
     [HttpGet("du-kien")]
+    [RequirePermission(
+        MaQuyen.CHECKLIST_MANAGE,
+        MaQuyen.WO_CREATE_DISPATCH,
+        MaQuyen.WO_EXECUTE,
+        MaQuyen.CHECKLIST_RECORD,
+        MaQuyen.REPORT_MAINTENANCE_VIEW,
+        MaQuyen.REPORT_VIEW_ALL,
+        MaQuyen.KPI_MONITOR)]
     public async Task<IActionResult> GetLichDuKien(
         [FromQuery] DateOnly? tuNgay,
         [FromQuery] DateOnly? denNgay,
