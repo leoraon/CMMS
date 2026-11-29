@@ -257,11 +257,12 @@ public class YeuCauService(
         {
             if (yc.ThietBi.TrangThaiVanHanh == CmmsConstants.TrangThaiThietBi.NgungSuDung)
                 return ApiResponse<YeuCauBaoTriDto>.Fail("Thiết bị đã ngừng sử dụng, không thể phê duyệt yêu cầu báo hỏng.");
-            if (string.IsNullOrWhiteSpace(req.MaLoiId) || !req.MucUuTienChinhThucId.HasValue || string.IsNullOrWhiteSpace(req.HuongXuLy))
-                return ApiResponse<YeuCauBaoTriDto>.Fail("Khi phê duyệt phải chọn Mã lỗi, Mức ưu tiên chính thức và Hướng xử lý.");
+            if (!req.MucUuTienChinhThucId.HasValue || string.IsNullOrWhiteSpace(req.HuongXuLy))
+                return ApiResponse<YeuCauBaoTriDto>.Fail("Khi phê duyệt phải chọn Mức ưu tiên chính thức và Hướng xử lý.");
 
-            if (!await db.DANH_MUC_MA_LOI.AnyAsync(m => m.MaLoiId == req.MaLoiId))
-                return ApiResponse<YeuCauBaoTriDto>.Fail("Mã lỗi không tồn tại.");
+            var normalizedMaLoiId = string.IsNullOrWhiteSpace(req.MaLoiId) ? null : req.MaLoiId.Trim();
+            if (normalizedMaLoiId != null && !await db.DANH_MUC_MA_LOI.AnyAsync(m => m.MaLoiId == normalizedMaLoiId))
+                return ApiResponse<YeuCauBaoTriDto>.Fail("Mã lỗi sơ bộ không tồn tại.");
 
             if (!await db.CAU_HINH_MUC_UU_TIEN.AnyAsync(u => u.MucUuTienId == req.MucUuTienChinhThucId.Value))
                 return ApiResponse<YeuCauBaoTriDto>.Fail("Mức ưu tiên chính thức không hợp lệ.");
@@ -269,7 +270,7 @@ public class YeuCauService(
             if (req.HuongXuLy is not (CmmsConstants.HuongXuLy.SuaChuaKhanCap or CmmsConstants.HuongXuLy.SuaChuaTheoKeHoach))
                 return ApiResponse<YeuCauBaoTriDto>.Fail("Hướng xử lý không hợp lệ.");
 
-            yc.MaLoiId = req.MaLoiId;
+            yc.MaLoiId = normalizedMaLoiId;
             yc.NhanDinhNguyenNhanSoBo = req.NhanDinhNguyenNhanSoBo?.Trim();
             yc.MucUuTienChinhThucId = req.MucUuTienChinhThucId;
             yc.HuongXuLy = req.HuongXuLy;

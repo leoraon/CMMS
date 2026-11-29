@@ -106,52 +106,64 @@ export const MaintenanceView: React.FC = () => {
   const { user, hasPermission } = useAuthStore();
   const currentNhanVienId = user?.nhanVienId || '';
 
+  const isPlantManagerRole =
+    user?.vaiTroId === 2 || user?.tenVaiTro === 'Quản lý nhà máy';
+  const isOperatorRole =
+    user?.vaiTroId === 5 || user?.tenVaiTro === 'Người dùng thiết bị';
+
   // Quyền thao tác theo vai trò
-  const canCreateRequest = hasPermission(
-    MaQuyen.REQUEST_CREATE,
-    MaQuyen.REQUEST_APPROVE
-  );
-  const canApproveRequest = hasPermission(MaQuyen.REQUEST_APPROVE);
-  const canManagePlan = hasPermission(
-    MaQuyen.CHECKLIST_MANAGE,
-    MaQuyen.WO_CREATE_DISPATCH
-  );
-  const canSyncPm = hasPermission(
-    MaQuyen.WO_CREATE_DISPATCH,
-    MaQuyen.CHECKLIST_MANAGE,
-    MaQuyen.KPI_MONITOR
-  );
-  const canDispatchWo = hasPermission(MaQuyen.WO_CREATE_DISPATCH);
-  const canExecuteWo = hasPermission(MaQuyen.WO_EXECUTE, MaQuyen.WO_CREATE_DISPATCH);
-  const canRecordChecklist = hasPermission(
-    MaQuyen.CHECKLIST_RECORD,
-    MaQuyen.WO_EXECUTE
-  );
-  const canRecordIncident = hasPermission(
-    MaQuyen.INCIDENT_REPORT_CREATE,
-    MaQuyen.WO_EXECUTE
-  );
-  const canSignAcceptance = hasPermission(
-    MaQuyen.WO_ACCEPTANCE_SIGN,
-    MaQuyen.WO_CREATE_DISPATCH
-  );
-  const canPlanParts = hasPermission(
-    MaQuyen.STOCK_PROPOSAL_CREATE,
-    MaQuyen.WO_CREATE_DISPATCH
-  );
-  const canDeclareParts = hasPermission(
-    MaQuyen.MATERIAL_DECLARE,
-    MaQuyen.WO_EXECUTE
-  );
+  const canCreateRequest =
+    !isPlantManagerRole &&
+    hasPermission(MaQuyen.REQUEST_CREATE, MaQuyen.REQUEST_APPROVE);
+  const canApproveRequest =
+    !isPlantManagerRole && hasPermission(MaQuyen.REQUEST_APPROVE);
+  const canManagePlan =
+    !isPlantManagerRole &&
+    hasPermission(MaQuyen.CHECKLIST_MANAGE, MaQuyen.WO_CREATE_DISPATCH);
+  const canSyncPm =
+    !isPlantManagerRole &&
+    hasPermission(
+      MaQuyen.WO_CREATE_DISPATCH,
+      MaQuyen.CHECKLIST_MANAGE
+    );
+  const canDispatchWo =
+    !isPlantManagerRole && hasPermission(MaQuyen.WO_CREATE_DISPATCH);
+  const canExecuteWo =
+    !isPlantManagerRole &&
+    hasPermission(MaQuyen.WO_EXECUTE, MaQuyen.WO_CREATE_DISPATCH);
+  const canRecordChecklist =
+    !isPlantManagerRole &&
+    hasPermission(MaQuyen.CHECKLIST_RECORD, MaQuyen.WO_EXECUTE);
+  const canRecordIncident =
+    !isPlantManagerRole &&
+    hasPermission(MaQuyen.INCIDENT_REPORT_CREATE, MaQuyen.WO_EXECUTE);
+  const canSignAcceptance =
+    !isPlantManagerRole &&
+    hasPermission(MaQuyen.WO_ACCEPTANCE_SIGN, MaQuyen.WO_CREATE_DISPATCH);
+  const canPlanParts =
+    !isPlantManagerRole &&
+    hasPermission(MaQuyen.STOCK_PROPOSAL_CREATE, MaQuyen.WO_CREATE_DISPATCH);
+  const canDeclareParts =
+    !isPlantManagerRole &&
+    hasPermission(MaQuyen.MATERIAL_DECLARE, MaQuyen.WO_EXECUTE);
   const canApproveOverdraft = hasPermission(
     MaQuyen.STOCK_PROPOSAL_CREATE,
     MaQuyen.STOCK_ADJUST_APPROVE,
     MaQuyen.WO_CREATE_DISPATCH
   );
 
-  // Mặc định mở Tab Lệnh bảo trì nếu là Kỹ thuật viên
+  // Mặc định mở trực tiếp màn hình Lệnh bảo trì được phân công nếu là Kỹ thuật viên
   const isTechnicianOnly =
-    hasPermission(MaQuyen.WO_EXECUTE) && !hasPermission(MaQuyen.REQUEST_CREATE);
+    !isOperatorRole &&
+    (user?.vaiTroId === 4 ||
+      user?.tenVaiTro === 'Kỹ thuật viên' ||
+      (hasPermission(MaQuyen.WO_EXECUTE) &&
+        !hasPermission(
+          MaQuyen.WO_CREATE_DISPATCH,
+          MaQuyen.REQUEST_APPROVE,
+          MaQuyen.CHECKLIST_MANAGE,
+          MaQuyen.KPI_MONITOR
+        )));
   const [activeTab, setActiveTab] = useState<string>(
     isTechnicianOnly ? 'workorders' : 'requests'
   );
@@ -323,6 +335,16 @@ export const MaintenanceView: React.FC = () => {
   // ============================================================================
   const loadCommonLookups = async () => {
     try {
+      if (isOperatorRole) {
+        const [tbRes, slaRes] = await Promise.all([
+          equipmentApi.search(),
+          catalogApi.getMucUuTiens(),
+        ]);
+        if (tbRes.success && tbRes.data) setDevices(tbRes.data);
+        if (slaRes.success && slaRes.data) setSlas(slaRes.data);
+        return;
+      }
+
       const [tbRes, slaRes, mlRes, ckRes, ktvRes, nvRes, ptRes] = await Promise.all([
         equipmentApi.search(),
         catalogApi.getMucUuTiens(),
@@ -349,8 +371,11 @@ export const MaintenanceView: React.FC = () => {
     try {
       const res = await maintenanceApi.getYeuCaus({
         trangThai: reqStatusFilter,
-        nguoiBaoId: reqOnlyMine && currentNhanVienId ? currentNhanVienId : undefined,
-        chiQuaHan: reqOnlyOverdue || undefined,
+        nguoiBaoId:
+          (isOperatorRole || reqOnlyMine) && currentNhanVienId
+            ? currentNhanVienId
+            : undefined,
+        chiQuaHan: !isOperatorRole && reqOnlyOverdue ? true : undefined,
       });
       if (res.success && res.data) {
         setRequests(res.data);
@@ -391,7 +416,10 @@ export const MaintenanceView: React.FC = () => {
         loaiLenh: woTypeFilter,
         trangThai: woStatusFilter,
         thietBiId: woDeviceFilter,
-        ktvId: woOnlyMine && currentNhanVienId ? currentNhanVienId : undefined,
+        ktvId:
+          (isTechnicianOnly || woOnlyMine) && currentNhanVienId
+            ? currentNhanVienId
+            : undefined,
       });
       if (res.success && res.data) {
         setWorkOrders(res.data);
@@ -402,6 +430,15 @@ export const MaintenanceView: React.FC = () => {
       setWoLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (isTechnicianOnly && activeTab !== 'workorders') {
+      setActiveTab('workorders');
+    }
+    if (isTechnicianOnly && !woOnlyMine) {
+      setWoOnlyMine(true);
+    }
+  }, [isTechnicianOnly, activeTab, woOnlyMine]);
 
   useEffect(() => {
     loadCommonLookups();
@@ -415,7 +452,7 @@ export const MaintenanceView: React.FC = () => {
 
   useEffect(() => {
     if (activeTab === 'requests') loadRequestsData();
-  }, [reqStatusFilter, reqOnlyOverdue, reqOnlyMine]);
+  }, [reqStatusFilter, reqOnlyOverdue, reqOnlyMine, currentNhanVienId]);
 
   useEffect(() => {
     if (activeTab === 'plans') loadPlansData();
@@ -423,7 +460,14 @@ export const MaintenanceView: React.FC = () => {
 
   useEffect(() => {
     if (activeTab === 'workorders') loadWorkOrdersData();
-  }, [woTypeFilter, woStatusFilter, woDeviceFilter, woOnlyMine]);
+  }, [
+    woTypeFilter,
+    woStatusFilter,
+    woDeviceFilter,
+    woOnlyMine,
+    isTechnicianOnly,
+    currentNhanVienId,
+  ]);
 
   // ============================================================================
   // NGHIỆP VỤ TAB 1: TIẾP NHẬN & XỬ LÝ YÊU CẦU SỰ CỐ (4.1)
@@ -450,6 +494,12 @@ export const MaintenanceView: React.FC = () => {
     return {
       total: requests.length,
       pending: requests.filter((r) => r.trangThaiYeuCau === 'ChoTiepNhan').length,
+      inProgress: requests.filter((r) =>
+        ['DaPheDuyet', 'DangXuLy'].includes(r.trangThaiYeuCau)
+      ).length,
+      completedOrRejected: requests.filter((r) =>
+        ['HoanThanh', 'TuChoi', 'DaHuy'].includes(r.trangThaiYeuCau)
+      ).length,
       overdue: requests.filter((r) => r.isQuaHanPhanHoi).length,
       machineDown: requests.filter(
         (r) =>
@@ -558,7 +608,7 @@ export const MaintenanceView: React.FC = () => {
     evalForm.resetFields();
     evalForm.setFieldsValue({
       laPheDuyet: true,
-      maLoiId: yc.maLoiId || maLois[0]?.maLoiId,
+      maLoiId: yc.maLoiId || '',
       mucUuTienChinhThucId: yc.mucUuTienDeXuatId,
       huongXuLy: yc.mayDangDung ? 'SuaChuaKhanCap' : 'SuaChuaTheoKeHoach',
       nhanDinhNguyenNhanSoBo: yc.nhanDinhNguyenNhanSoBo || '',
@@ -576,7 +626,7 @@ export const MaintenanceView: React.FC = () => {
         isApprove
           ? {
               laPheDuyet: true,
-              maLoiId: values.maLoiId,
+              maLoiId: values.maLoiId?.trim() || null,
               mucUuTienChinhThucId: Number(values.mucUuTienChinhThucId),
               huongXuLy: values.huongXuLy,
               nhanDinhNguyenNhanSoBo: values.nhanDinhNguyenNhanSoBo?.trim() || null,
@@ -1013,8 +1063,13 @@ export const MaintenanceView: React.FC = () => {
           setIncCoDungMay(coDung);
           setIncStartTime(startDt);
           setIncEndTime(endDt);
+          const matchingReq = w.yeuCauId
+            ? requests.find((r) => r.yeuCauId === w.yeuCauId)
+            : undefined;
+          const preliminaryFaultId =
+            w.maLoiSoBoId || matchingReq?.maLoiId || undefined;
           incForm.setFieldsValue({
-            maLoiChinhThucId: bc?.maLoiChinhThucId || maLois[0]?.maLoiId,
+            maLoiChinhThucId: bc?.maLoiChinhThucId || preliminaryFaultId,
             mucDoAnhHuongPhanTram: bc?.mucDoAnhHuongPhanTram ?? 100,
             coDungMay: coDung,
             thoiDiemXayRa: startDt,
@@ -1047,9 +1102,9 @@ export const MaintenanceView: React.FC = () => {
 
   const handleOpenWoDetailModal = async (
     lenhBaoTriId: string,
-    defaultTab = 'overview'
+    defaultTab?: string
   ) => {
-    setActiveWoTab(defaultTab);
+    setActiveWoTab(defaultTab || (isTechnicianOnly ? 'execution' : 'overview'));
     setPartPlanRows([]);
     setPartPlanNote('');
     setWoDetailModalOpen(true);
@@ -1617,18 +1672,26 @@ export const MaintenanceView: React.FC = () => {
         ),
       },
       {
-        title: 'Triệu chứng hư hỏng & Người báo',
+        title: isOperatorRole
+          ? 'Triệu chứng & Nhận định từ BP Bảo trì'
+          : 'Triệu chứng hư hỏng & Người báo',
         key: 'symptom',
         render: (_: any, record: YeuCauBaoTriDto) => (
           <div>
             <Text style={{ color: '#1e293b' }}>{record.moTaTrieuChung}</Text>
             <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
-              Người báo: <Text strong>{record.tenNguoiBao}</Text> | Lúc:{' '}
-              {dayjs(record.thoiDiemGui).format('DD/MM/YYYY HH:mm')}
+              {isOperatorRole ? (
+                <>Thời điểm gửi: {dayjs(record.thoiDiemGui).format('DD/MM/YYYY HH:mm')}</>
+              ) : (
+                <>
+                  Người báo: <Text strong>{record.tenNguoiBao}</Text> | Lúc:{' '}
+                  {dayjs(record.thoiDiemGui).format('DD/MM/YYYY HH:mm')}
+                </>
+              )}
             </div>
             {record.nhanDinhNguyenNhanSoBo && (
               <div style={{ fontSize: 12, color: '#008080', marginTop: 2 }}>
-                Nhận định Trưởng BP: {record.nhanDinhNguyenNhanSoBo}
+                Nhận định từ BP Bảo trì: {record.nhanDinhNguyenNhanSoBo}
               </div>
             )}
             {record.lyDoTuChoi && (
@@ -1636,13 +1699,27 @@ export const MaintenanceView: React.FC = () => {
                 Lý do từ chối: {record.lyDoTuChoi}
               </div>
             )}
+            {isOperatorRole &&
+              !record.nhanDinhNguyenNhanSoBo &&
+              !record.lyDoTuChoi && (
+                <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
+                  {record.trangThaiYeuCau === 'ChoTiepNhan'
+                    ? 'Tình trạng: Đang chờ Bộ phận Bảo trì tiếp nhận và đánh giá.'
+                    : record.trangThaiYeuCau === 'DangXuLy' ||
+                        record.trangThaiYeuCau === 'DaPheDuyet'
+                      ? 'Tình trạng: Bộ phận Bảo trì đã tiếp nhận và đang xử lý khắc phục.'
+                      : record.trangThaiYeuCau === 'HoanThanh'
+                        ? 'Tình trạng: Đã hoàn tất sửa chữa khắc phục sự cố.'
+                        : null}
+                </div>
+              )}
           </div>
         ),
       },
       {
-        title: 'Mức ưu tiên & Hạn phản hồi (SLA)',
+        title: isOperatorRole ? 'Mức ưu tiên' : 'Mức ưu tiên & Hạn phản hồi (SLA)',
         key: 'priority',
-        width: 225,
+        width: isOperatorRole ? 185 : 225,
         render: (_: any, record: YeuCauBaoTriDto) => {
           const priorityName =
             record.tenMucUuTienChinhThuc || record.tenMucUuTienDeXuat;
@@ -1668,10 +1745,12 @@ export const MaintenanceView: React.FC = () => {
                     </Text>
                   )}
               </Space>
-              <div style={{ fontSize: 12, color: '#64748b' }}>
-                Hạn SLA: {dayjs(record.hanPhanHoi).format('DD/MM/YYYY HH:mm')}
-              </div>
-              {record.isQuaHanPhanHoi && (
+              {!isOperatorRole && (
+                <div style={{ fontSize: 12, color: '#64748b' }}>
+                  Hạn SLA: {dayjs(record.hanPhanHoi).format('DD/MM/YYYY HH:mm')}
+                </div>
+              )}
+              {!isOperatorRole && record.isQuaHanPhanHoi && (
                 <Tag color="error" icon={<ClockCircleOutlined />} style={{ margin: 0 }}>
                   Quá hạn phản hồi SLA
                 </Tag>
@@ -1681,7 +1760,7 @@ export const MaintenanceView: React.FC = () => {
         },
       },
       {
-        title: 'Trạng thái & Phân loại',
+        title: isOperatorRole ? 'Trạng thái phiếu' : 'Trạng thái & Phân loại',
         key: 'status',
         width: 195,
         render: (_: any, record: YeuCauBaoTriDto) => {
@@ -1788,7 +1867,7 @@ export const MaintenanceView: React.FC = () => {
           <Col xs={12} sm={6}>
             <Card size="small" style={{ borderRadius: 8 }}>
               <Statistic
-                title="Tổng phiếu báo hỏng"
+                title={isOperatorRole ? 'Tổng phiếu đã gửi' : 'Tổng phiếu báo hỏng'}
                 value={requestStats.total}
                 valueStyle={{ color: '#0f294a', fontWeight: 700 }}
               />
@@ -1805,22 +1884,40 @@ export const MaintenanceView: React.FC = () => {
           </Col>
           <Col xs={12} sm={6}>
             <Card size="small" style={{ borderRadius: 8 }}>
-              <Statistic
-                title="Cảnh báo quá hạn phản hồi SLA"
-                value={requestStats.overdue}
-                prefix={<ClockCircleOutlined />}
-                valueStyle={{ color: '#f5222d', fontWeight: 700 }}
-              />
+              {isOperatorRole ? (
+                <Statistic
+                  title="Đang xử lý"
+                  value={requestStats.inProgress}
+                  prefix={<SyncOutlined />}
+                  valueStyle={{ color: '#008080', fontWeight: 700 }}
+                />
+              ) : (
+                <Statistic
+                  title="Cảnh báo quá hạn phản hồi SLA"
+                  value={requestStats.overdue}
+                  prefix={<ClockCircleOutlined />}
+                  valueStyle={{ color: '#f5222d', fontWeight: 700 }}
+                />
+              )}
             </Card>
           </Col>
           <Col xs={12} sm={6}>
             <Card size="small" style={{ borderRadius: 8 }}>
-              <Statistic
-                title="Sự cố dừng máy đang xử lý"
-                value={requestStats.machineDown}
-                prefix={<WarningOutlined />}
-                valueStyle={{ color: '#dc2626', fontWeight: 700 }}
-              />
+              {isOperatorRole ? (
+                <Statistic
+                  title="Đã hoàn tất / Từ chối"
+                  value={requestStats.completedOrRejected}
+                  prefix={<CheckCircleOutlined />}
+                  valueStyle={{ color: '#16a34a', fontWeight: 700 }}
+                />
+              ) : (
+                <Statistic
+                  title="Sự cố dừng máy đang xử lý"
+                  value={requestStats.machineDown}
+                  prefix={<WarningOutlined />}
+                  valueStyle={{ color: '#dc2626', fontWeight: 700 }}
+                />
+              )}
             </Card>
           </Col>
         </Row>
@@ -1848,7 +1945,9 @@ export const MaintenanceView: React.FC = () => {
               <Space>
                 <AlertOutlined style={{ color: '#d97706', fontSize: 16 }} />
                 <Text strong style={{ fontSize: 16, color: '#0f294a' }}>
-                  Danh sách Yêu cầu Báo hỏng ({filteredRequests.length})
+                  {isOperatorRole
+                    ? `Phiếu báo hỏng của tôi (${filteredRequests.length})`
+                    : `Danh sách Yêu cầu Báo hỏng (${filteredRequests.length})`}
                 </Text>
               </Space>
 
@@ -1896,24 +1995,28 @@ export const MaintenanceView: React.FC = () => {
                   label: v.text,
                 }))}
               />
-              <Space size={6}>
-                <Switch
-                  size="small"
-                  checked={reqOnlyOverdue}
-                  onChange={(v) => setReqOnlyOverdue(v)}
-                />
-                <Text style={{ fontSize: 13, color: '#dc2626', fontWeight: 500 }}>
-                  Quá hạn SLA
-                </Text>
-              </Space>
-              <Space size={6}>
-                <Switch
-                  size="small"
-                  checked={reqOnlyMine}
-                  onChange={(v) => setReqOnlyMine(v)}
-                />
-                <Text style={{ fontSize: 13 }}>Phiếu của tôi</Text>
-              </Space>
+              {!isOperatorRole && (
+                <>
+                  <Space size={6}>
+                    <Switch
+                      size="small"
+                      checked={reqOnlyOverdue}
+                      onChange={(v) => setReqOnlyOverdue(v)}
+                    />
+                    <Text style={{ fontSize: 13, color: '#dc2626', fontWeight: 500 }}>
+                      Quá hạn SLA
+                    </Text>
+                  </Space>
+                  <Space size={6}>
+                    <Switch
+                      size="small"
+                      checked={reqOnlyMine}
+                      onChange={(v) => setReqOnlyMine(v)}
+                    />
+                    <Text style={{ fontSize: 13 }}>Phiếu của tôi</Text>
+                  </Space>
+                </>
+              )}
             </div>
           </div>
 
@@ -2465,11 +2568,15 @@ export const MaintenanceView: React.FC = () => {
               <Button
                 type="primary"
                 size="small"
-                icon={<ToolOutlined />}
+                icon={canDispatchWo || canExecuteWo ? <ToolOutlined /> : <EyeOutlined />}
                 style={{ backgroundColor: '#008080', borderColor: '#008080' }}
                 onClick={() => handleOpenWoDetailModal(r.lenhBaoTriId)}
               >
-                Điều phối & Thực hiện
+                {canDispatchWo
+                  ? 'Điều phối & Thực hiện'
+                  : canExecuteWo
+                    ? 'Thực hiện lệnh'
+                    : 'Xem chi tiết'}
               </Button>
               {canReschedule && (
                 <Button
@@ -2568,7 +2675,9 @@ export const MaintenanceView: React.FC = () => {
               <Space>
                 <ToolOutlined style={{ color: '#008080', fontSize: 16 }} />
                 <Text strong style={{ fontSize: 16, color: '#0f294a' }}>
-                  Danh sách Lệnh bảo trì ({filteredWorkOrders.length})
+                  {isTechnicianOnly
+                    ? `Thực hiện Lệnh bảo trì được phân công (${filteredWorkOrders.length})`
+                    : `Danh sách Lệnh bảo trì (${filteredWorkOrders.length})`}
                 </Text>
               </Space>
 
@@ -2642,16 +2751,18 @@ export const MaintenanceView: React.FC = () => {
                   label: `${d.thietBiId} — ${d.tenThietBi}`,
                 }))}
               />
-              <Space size={6}>
-                <Switch
-                  size="small"
-                  checked={woOnlyMine}
-                  onChange={(v) => setWoOnlyMine(v)}
-                />
-                <Text style={{ fontSize: 13, fontWeight: 500 }}>
-                  Chỉ lệnh phân công cho tôi
-                </Text>
-              </Space>
+              {!isTechnicianOnly && (
+                <Space size={6}>
+                  <Switch
+                    size="small"
+                    checked={woOnlyMine}
+                    onChange={(v) => setWoOnlyMine(v)}
+                  />
+                  <Text style={{ fontSize: 13, fontWeight: 500 }}>
+                    Chỉ lệnh phân công cho tôi
+                  </Text>
+                </Space>
+              )}
             </div>
           </div>
 
@@ -2672,47 +2783,61 @@ export const MaintenanceView: React.FC = () => {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div>
         <Title level={3} style={{ margin: 0, color: '#0f294a' }}>
-          Vận hành bảo trì
+          {isOperatorRole
+            ? 'Gửi & Theo dõi Yêu cầu Báo hỏng'
+            : isTechnicianOnly
+              ? 'Thực hiện Lệnh bảo trì được phân công'
+              : 'Vận hành bảo trì'}
         </Title>
         <Paragraph type="secondary" style={{ margin: '4px 0 0 0' }}>
-          Điều phối khép kín quy trình bảo trì sự cố đột xuất và bảo trì phòng ngừa định kỳ: tiếp nhận báo hỏng, giám sát thời hạn phản hồi SLA, lập kế hoạch định kỳ, phân công kỹ thuật viên, dự trù vật tư, thực hiện checklist/báo cáo sự cố và ký nghiệm thu đóng lệnh.
+          {isOperatorRole
+            ? 'Gửi phiếu báo hỏng thiết bị đột xuất tại phân xưởng và theo dõi trực tiếp tiến độ tiếp nhận, xử lý khắc phục sự cố đối với các phiếu báo hỏng của bạn.'
+            : isTechnicianOnly
+              ? 'Tiếp nhận và thực hiện trực tiếp các lệnh bảo trì được phân công cho bạn: ghi nhận mốc thời gian thực hiện, điền kết quả kiểm tra checklist định kỳ, lập báo cáo xử lý sự cố (chốt mã lỗi thực tế, nguyên nhân gốc rễ, biện pháp khắc phục) và khai báo vật tư thực dùng.'
+              : 'Điều phối khép kín quy trình bảo trì sự cố đột xuất và bảo trì phòng ngừa định kỳ: tiếp nhận báo hỏng, giám sát thời hạn phản hồi SLA, lập kế hoạch định kỳ, phân công kỹ thuật viên, dự trù vật tư, thực hiện checklist/báo cáo sự cố và ký nghiệm thu đóng lệnh.'}
         </Paragraph>
       </div>
 
-      <Tabs
-        activeKey={activeTab}
-        onChange={(k) => setActiveTab(k)}
-        size="large"
-        items={[
-          {
-            key: 'requests',
-            label: (
-              <span>
-                <AlertOutlined /> Tiếp nhận & Xử lý sự cố
-              </span>
-            ),
-            children: renderRequestsTab(),
-          },
-          {
-            key: 'plans',
-            label: (
-              <span>
-                <ScheduleOutlined /> Kế hoạch bảo trì phòng ngừa
-              </span>
-            ),
-            children: renderPlansTab(),
-          },
-          {
-            key: 'workorders',
-            label: (
-              <span>
-                <ToolOutlined /> Điều phối, Thực hiện & Nghiệm thu Lệnh
-              </span>
-            ),
-            children: renderWorkOrdersTab(),
-          },
-        ]}
-      />
+      {isOperatorRole ? (
+        renderRequestsTab()
+      ) : isTechnicianOnly ? (
+        renderWorkOrdersTab()
+      ) : (
+        <Tabs
+          activeKey={activeTab}
+          onChange={(k) => setActiveTab(k)}
+          size="large"
+          items={[
+            {
+              key: 'requests',
+              label: (
+                <span>
+                  <AlertOutlined /> Tiếp nhận & Xử lý sự cố
+                </span>
+              ),
+              children: renderRequestsTab(),
+            },
+            {
+              key: 'plans',
+              label: (
+                <span>
+                  <ScheduleOutlined /> Kế hoạch bảo trì phòng ngừa
+                </span>
+              ),
+              children: renderPlansTab(),
+            },
+            {
+              key: 'workorders',
+              label: (
+                <span>
+                  <ToolOutlined /> Điều phối, Thực hiện & Nghiệm thu Lệnh
+                </span>
+              ),
+              children: renderWorkOrdersTab(),
+            },
+          ]}
+        />
+      )}
 
       {/* ========================================================================
           MODAL 1A: LẬP / CHỈNH SỬA YÊU CẦU BÁO HỎNG THIẾT BỊ (BM-02)
@@ -2895,16 +3020,23 @@ export const MaintenanceView: React.FC = () => {
                   <Col xs={24} sm={12}>
                     <Form.Item
                       name="maLoiId"
-                      label="Phân loại mã lỗi sự cố sơ bộ"
-                      rules={[{ required: true, message: 'Vui lòng chọn mã lỗi!' }]}
+                      label="Phân loại mã lỗi sự cố sơ bộ (Tùy chọn)"
                     >
                       <Select
+                        allowClear
                         showSearch
                         optionFilterProp="label"
-                        options={maLois.map((m) => ({
-                          value: m.maLoiId,
-                          label: `${m.maLoiId} — ${m.tenLoaiSuCo}`,
-                        }))}
+                        placeholder="-- Chưa xác định (Chờ KTV kiểm tra thực tế) --"
+                        options={[
+                          {
+                            value: '',
+                            label: '-- Chưa xác định (Chờ KTV kiểm tra thực tế) --',
+                          },
+                          ...maLois.map((m) => ({
+                            value: m.maLoiId,
+                            label: `${m.maLoiId} — ${m.tenLoaiSuCo}`,
+                          })),
+                        ]}
                       />
                     </Form.Item>
                   </Col>
@@ -4041,6 +4173,18 @@ export const MaintenanceView: React.FC = () => {
                           )
                         }
                       >
+                        {woDetail.maLoiSoBoId && (
+                          <Alert
+                            type="info"
+                            showIcon
+                            style={{ marginBottom: 12 }}
+                            message={`Gợi ý mã lỗi sơ bộ từ Trưởng bộ phận bảo trì: ${woDetail.maLoiSoBoId}${
+                              woDetail.tenLoaiSuCoSoBo
+                                ? ` — ${woDetail.tenLoaiSuCoSoBo}`
+                                : ''
+                            }`}
+                          />
+                        )}
                         <Row gutter={16}>
                           <Col xs={24} sm={14}>
                             <Form.Item
@@ -4056,6 +4200,7 @@ export const MaintenanceView: React.FC = () => {
                               <Select
                                 showSearch
                                 optionFilterProp="label"
+                                placeholder="-- Chọn mã lỗi thực tế sau khi kiểm tra hiện trường --"
                                 options={maLois.map((m) => ({
                                   value: m.maLoiId,
                                   label: `${m.maLoiId} — ${m.tenLoaiSuCo}`,

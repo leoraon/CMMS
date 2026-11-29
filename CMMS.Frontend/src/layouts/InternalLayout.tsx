@@ -106,6 +106,9 @@ export const InternalLayout: React.FC = () => {
     },
   ];
 
+  const isOperatorRole =
+    user.vaiTroId === 5 || user.tenVaiTro === 'Người dùng thiết bị';
+
   // Danh mục chức năng trên Sidebar (chỉ giữ các phân hệ nghiệp vụ chính, ẩn các menu không thuộc quyền vai trò đang đăng nhập)
   const allMenuDefinitions = [
     {
@@ -118,34 +121,35 @@ export const InternalLayout: React.FC = () => {
       key: '/system',
       icon: <SettingOutlined />,
       label: 'Quản trị hệ thống',
-      visible: hasPermission(
-        MaQuyen.USER_MANAGE,
-        MaQuyen.ACCOUNT_APPROVE,
-        MaQuyen.ROLE_MANAGE,
-        MaQuyen.AUDIT_VIEW,
-        MaQuyen.REPORT_VIEW_ALL,
-        MaQuyen.KPI_MONITOR
-      ),
+      visible:
+        !isOperatorRole &&
+        hasPermission(
+          MaQuyen.USER_MANAGE,
+          MaQuyen.ACCOUNT_APPROVE,
+          MaQuyen.ROLE_MANAGE,
+          MaQuyen.AUDIT_VIEW,
+          MaQuyen.SYSTEM_CONFIG
+        ),
     },
     {
       key: '/catalog',
       icon: <AppstoreOutlined />,
       label: 'Quản lý danh mục',
-      visible: hasPermission(
-        MaQuyen.USER_MANAGE,
-        MaQuyen.SYSTEM_CONFIG,
-        MaQuyen.DEVICE_MANAGE,
-        MaQuyen.REQUEST_APPROVE,
-        MaQuyen.CHECKLIST_MANAGE,
-        MaQuyen.WO_CREATE_DISPATCH,
-        MaQuyen.STOCK_PROPOSAL_CREATE,
-        MaQuyen.REPORT_VIEW_ALL,
-        MaQuyen.KPI_MONITOR,
-        MaQuyen.WO_EXECUTE,
-        MaQuyen.CHECKLIST_RECORD,
-        MaQuyen.DEVICE_STATUS_VIEW,
-        MaQuyen.REQUEST_CREATE
-      ),
+      visible:
+        !isOperatorRole &&
+        hasPermission(
+          MaQuyen.USER_MANAGE,
+          MaQuyen.SYSTEM_CONFIG,
+          MaQuyen.DEVICE_MANAGE,
+          MaQuyen.REQUEST_APPROVE,
+          MaQuyen.CHECKLIST_MANAGE,
+          MaQuyen.WO_CREATE_DISPATCH,
+          MaQuyen.STOCK_PROPOSAL_CREATE,
+          MaQuyen.REPORT_VIEW_ALL,
+          MaQuyen.KPI_MONITOR,
+          MaQuyen.WO_EXECUTE,
+          MaQuyen.CHECKLIST_RECORD
+        ),
     },
     {
       key: '/equipment',
@@ -184,26 +188,30 @@ export const InternalLayout: React.FC = () => {
       key: '/inventory',
       icon: <InboxOutlined />,
       label: 'Kho phụ tùng & vật tư',
-      visible: hasPermission(
-        MaQuyen.STOCK_PROPOSAL_CREATE,
-        MaQuyen.STOCK_ADJUST_APPROVE,
-        MaQuyen.WO_CREATE_DISPATCH,
-        MaQuyen.MATERIAL_DECLARE,
-        MaQuyen.WO_EXECUTE,
-        MaQuyen.KPI_MONITOR,
-        MaQuyen.REPORT_VIEW_ALL
-      ),
+      visible:
+        !isOperatorRole &&
+        hasPermission(
+          MaQuyen.STOCK_PROPOSAL_CREATE,
+          MaQuyen.STOCK_ADJUST_APPROVE,
+          MaQuyen.WO_CREATE_DISPATCH,
+          MaQuyen.MATERIAL_DECLARE,
+          MaQuyen.WO_EXECUTE,
+          MaQuyen.KPI_MONITOR,
+          MaQuyen.REPORT_VIEW_ALL
+        ),
     },
     {
       key: '/reports',
       icon: <BarChartOutlined />,
       label: 'Báo cáo & Thống kê',
-      visible: hasPermission(
-        MaQuyen.KPI_MONITOR,
-        MaQuyen.REPORT_VIEW_ALL,
-        MaQuyen.REPORT_MAINTENANCE_VIEW,
-        MaQuyen.WO_CREATE_DISPATCH
-      ),
+      visible:
+        !isOperatorRole &&
+        hasPermission(
+          MaQuyen.KPI_MONITOR,
+          MaQuyen.REPORT_VIEW_ALL,
+          MaQuyen.REPORT_MAINTENANCE_VIEW,
+          MaQuyen.WO_CREATE_DISPATCH
+        ),
     },
   ];
 

@@ -376,6 +376,8 @@ export interface LenhBaoTriDto {
 }
 
 export interface LenhBaoTriDetailDto extends LenhBaoTriDto {
+  maLoiSoBoId?: string | null;
+  tenLoaiSuCoSoBo?: string | null;
   phanCong: PhanCongKtvDto[];
   ketQuaChecklist: KetQuaChecklistDto[];
   baoCaoSuCo?: BaoCaoSuCoDto | null;

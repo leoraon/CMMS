@@ -49,6 +49,7 @@ public class LenhBaoTriService(
         var l = await db.LENH_BAO_TRI.AsNoTracking()
             .Include(x => x.ThietBi)
             .Include(x => x.MucUuTien)
+            .Include(x => x.YeuCau).ThenInclude(y => y!.MaLoi)
             .Include(x => x.NguoiBanGiao)
             .Include(x => x.NguoiKyNhan)
             .Include(x => x.PhanCongKtvs).ThenInclude(p => p.KyThuatVien)
@@ -73,6 +74,8 @@ public class LenhBaoTriService(
             TenThietBi = l.ThietBi.TenThietBi,
             LoaiLenh = l.LoaiLenh,
             YeuCauId = l.YeuCauId,
+            MaLoiSoBoId = l.YeuCau?.MaLoiId,
+            TenLoaiSuCoSoBo = l.YeuCau?.MaLoi?.TenLoaiSuCo,
             KeHoachId = l.KeHoachId,
             NoiDungCongViec = l.NoiDungCongViec,
             MucUuTienId = l.MucUuTienId,

@@ -27,7 +27,7 @@ public class AuthService(
             return ApiResponse<LoginResponse>.Fail("Vui lòng nhập tên đăng nhập và mật khẩu.");
 
         var tk = await db.TAI_KHOAN
-            .Include(t => t.NhanVien)
+            .Include(t => t.NhanVien).ThenInclude(n => n.DonVi)
             .Include(t => t.VaiTro).ThenInclude(v => v.VAI_TRO_QUYEN)
             .FirstOrDefaultAsync(t => t.TenDangNhap == req.TenDangNhap.Trim());
 
@@ -111,6 +111,9 @@ public class AuthService(
             NhanVienId = tk.NhanVienId,
             TenDangNhap = tk.TenDangNhap,
             HoTen = tk.NhanVien.HoTen,
+            ChucVu = tk.NhanVien.ChucVu,
+            DonViId = tk.NhanVien.DonViId,
+            TenDonVi = tk.NhanVien.DonVi?.TenDonVi ?? string.Empty,
             VaiTroId = tk.VaiTroId,
             TenVaiTro = tk.VaiTro.TenVaiTro,
             Permissions = permissions

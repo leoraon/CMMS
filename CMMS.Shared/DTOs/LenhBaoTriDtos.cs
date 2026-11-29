@@ -96,6 +96,8 @@ public class LenhBaoTriDto
 
 public class LenhBaoTriDetailDto : LenhBaoTriDto
 {
+    public string? MaLoiSoBoId { get; set; }
+    public string? TenLoaiSuCoSoBo { get; set; }
     public List<PhanCongKtvDto> PhanCong { get; set; } = [];
     public List<KetQuaChecklistDto> KetQuaChecklist { get; set; } = [];
     public BaoCaoSuCoDto? BaoCaoSuCo { get; set; }

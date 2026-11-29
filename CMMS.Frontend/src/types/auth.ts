@@ -10,6 +10,9 @@ export interface LoginResponse {
   nhanVienId: string;
   tenDangNhap: string;
   hoTen: string;
+  chucVu?: string;
+  donViId?: string;
+  tenDonVi?: string;
   vaiTroId: number;
   tenVaiTro: string;
   permissions: string[];

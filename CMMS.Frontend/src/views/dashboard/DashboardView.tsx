@@ -23,7 +23,6 @@ import {
   ScheduleOutlined,
   InboxOutlined,
   BarChartOutlined,
-  FileTextOutlined,
   ReloadOutlined,
   WarningOutlined,
   CheckCircleOutlined,
@@ -113,6 +112,9 @@ export const DashboardView: React.FC = () => {
     );
   }, [summary]);
 
+  const isOperatorRole =
+    user?.vaiTroId === 5 || user?.tenVaiTro === 'Người dùng thiết bị';
+
   const FEATURE_CARDS: SystemFeatureCard[] = [
     {
       key: 'system',
@@ -121,14 +123,15 @@ export const DashboardView: React.FC = () => {
       route: '/system',
       color: '#1890ff',
       isReady: true,
-      hasAccess: hasPermission(
-        MaQuyen.USER_MANAGE,
-        MaQuyen.ACCOUNT_APPROVE,
-        MaQuyen.ROLE_MANAGE,
-        MaQuyen.AUDIT_VIEW,
-        MaQuyen.REPORT_VIEW_ALL,
-        MaQuyen.KPI_MONITOR
-      ),
+      hasAccess:
+        !isOperatorRole &&
+        hasPermission(
+          MaQuyen.USER_MANAGE,
+          MaQuyen.ACCOUNT_APPROVE,
+          MaQuyen.ROLE_MANAGE,
+          MaQuyen.AUDIT_VIEW,
+          MaQuyen.SYSTEM_CONFIG
+        ),
     },
     {
       key: 'catalog',
@@ -137,21 +140,21 @@ export const DashboardView: React.FC = () => {
       route: '/catalog',
       color: '#722ed1',
       isReady: true,
-      hasAccess: hasPermission(
-        MaQuyen.USER_MANAGE,
-        MaQuyen.SYSTEM_CONFIG,
-        MaQuyen.DEVICE_MANAGE,
-        MaQuyen.REQUEST_APPROVE,
-        MaQuyen.CHECKLIST_MANAGE,
-        MaQuyen.WO_CREATE_DISPATCH,
-        MaQuyen.STOCK_PROPOSAL_CREATE,
-        MaQuyen.REPORT_VIEW_ALL,
-        MaQuyen.KPI_MONITOR,
-        MaQuyen.WO_EXECUTE,
-        MaQuyen.CHECKLIST_RECORD,
-        MaQuyen.DEVICE_STATUS_VIEW,
-        MaQuyen.REQUEST_CREATE
-      ),
+      hasAccess:
+        !isOperatorRole &&
+        hasPermission(
+          MaQuyen.USER_MANAGE,
+          MaQuyen.SYSTEM_CONFIG,
+          MaQuyen.DEVICE_MANAGE,
+          MaQuyen.REQUEST_APPROVE,
+          MaQuyen.CHECKLIST_MANAGE,
+          MaQuyen.WO_CREATE_DISPATCH,
+          MaQuyen.STOCK_PROPOSAL_CREATE,
+          MaQuyen.REPORT_VIEW_ALL,
+          MaQuyen.KPI_MONITOR,
+          MaQuyen.WO_EXECUTE,
+          MaQuyen.CHECKLIST_RECORD
+        ),
     },
     {
       key: 'equipment',
@@ -199,15 +202,17 @@ export const DashboardView: React.FC = () => {
       route: '/inventory',
       color: '#13c2c2',
       isReady: true,
-      hasAccess: hasPermission(
-        MaQuyen.STOCK_PROPOSAL_CREATE,
-        MaQuyen.STOCK_ADJUST_APPROVE,
-        MaQuyen.WO_CREATE_DISPATCH,
-        MaQuyen.MATERIAL_DECLARE,
-        MaQuyen.WO_EXECUTE,
-        MaQuyen.KPI_MONITOR,
-        MaQuyen.REPORT_VIEW_ALL
-      ),
+      hasAccess:
+        !isOperatorRole &&
+        hasPermission(
+          MaQuyen.STOCK_PROPOSAL_CREATE,
+          MaQuyen.STOCK_ADJUST_APPROVE,
+          MaQuyen.WO_CREATE_DISPATCH,
+          MaQuyen.MATERIAL_DECLARE,
+          MaQuyen.WO_EXECUTE,
+          MaQuyen.KPI_MONITOR,
+          MaQuyen.REPORT_VIEW_ALL
+        ),
     },
     {
       key: 'reports',
@@ -216,23 +221,18 @@ export const DashboardView: React.FC = () => {
       route: '/reports',
       color: '#eb2f96',
       isReady: true,
-      hasAccess: hasPermission(
-        MaQuyen.KPI_MONITOR,
-        MaQuyen.REPORT_VIEW_ALL,
-        MaQuyen.REPORT_MAINTENANCE_VIEW,
-        MaQuyen.WO_CREATE_DISPATCH
-      ),
-    },
-    {
-      key: 'templates',
-      title: 'Biểu mẫu chuẩn',
-      icon: <FileTextOutlined style={{ fontSize: 26, color: '#0d9488' }} />,
-      route: '/templates',
-      color: '#0d9488',
-      isReady: true,
-      hasAccess: true,
+      hasAccess:
+        !isOperatorRole &&
+        hasPermission(
+          MaQuyen.KPI_MONITOR,
+          MaQuyen.REPORT_VIEW_ALL,
+          MaQuyen.REPORT_MAINTENANCE_VIEW,
+          MaQuyen.WO_CREATE_DISPATCH
+        ),
     },
   ];
+
+  const visibleFeatureCards = FEATURE_CARDS.filter((card) => card.hasAccess);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
@@ -1032,7 +1032,7 @@ export const DashboardView: React.FC = () => {
           Danh mục Phân hệ Chức năng
         </Title>
         <Row gutter={[16, 16]}>
-          {FEATURE_CARDS.map((card) => {
+          {visibleFeatureCards.map((card) => {
             const canClick = card.isReady && card.hasAccess;
             return (
               <Col xs={24} sm={12} lg={8} key={card.key}>
@@ -1078,11 +1078,7 @@ export const DashboardView: React.FC = () => {
                     >
                       {card.icon}
                     </div>
-                    {!card.hasAccess ? (
-                      <Tag color="default" style={{ margin: 0 }}>
-                        Không có quyền
-                      </Tag>
-                    ) : !card.isReady ? (
+                    {!card.isReady ? (
                       <Tag color="processing" style={{ margin: 0 }}>
                         Đang phát triển
                       </Tag>

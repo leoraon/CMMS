@@ -103,13 +103,47 @@ function formatAgeDays(days: number): string {
 }
 
 export const EquipmentView: React.FC = () => {
-  const { hasPermission } = useAuthStore();
+  const { user, hasPermission } = useAuthStore();
 
-  const canManageDevice = hasPermission(MaQuyen.DEVICE_MANAGE);
-  const canManageBom = hasPermission(
-    MaQuyen.DEVICE_MANAGE,
-    MaQuyen.STOCK_PROPOSAL_CREATE
-  );
+  const isAdminRole =
+    user?.vaiTroId === 1 || user?.tenVaiTro === 'Quản trị hệ thống';
+  const isPlantManagerRole =
+    !isAdminRole &&
+    (user?.vaiTroId === 2 || user?.tenVaiTro === 'Quản lý nhà máy');
+  const isMaintenanceLeadRole =
+    !isAdminRole &&
+    !isPlantManagerRole &&
+    (user?.vaiTroId === 3 || user?.tenVaiTro === 'Trưởng bộ phận bảo trì');
+  const isOperatorRole =
+    user?.vaiTroId === 5 || user?.tenVaiTro === 'Người dùng thiết bị';
+  const isTechnicianRole =
+    user?.vaiTroId === 4 || user?.tenVaiTro === 'Kỹ thuật viên';
+  const canViewEquipmentKpiCards =
+    !isAdminRole &&
+    !isOperatorRole &&
+    !isTechnicianRole &&
+    (isPlantManagerRole ||
+      isMaintenanceLeadRole ||
+      hasPermission(
+        MaQuyen.KPI_MONITOR,
+        MaQuyen.DEVICE_MANAGE,
+        MaQuyen.WO_CREATE_DISPATCH
+      ));
+  const operatorDonViId = (user as any)?.donViId as string | undefined;
+
+  const canManageDevice =
+    !isAdminRole &&
+    !isPlantManagerRole &&
+    !isOperatorRole &&
+    !isTechnicianRole &&
+    (isMaintenanceLeadRole || hasPermission(MaQuyen.DEVICE_MANAGE));
+  const canManageBom =
+    !isAdminRole &&
+    !isPlantManagerRole &&
+    !isOperatorRole &&
+    !isTechnicianRole &&
+    (isMaintenanceLeadRole ||
+      hasPermission(MaQuyen.DEVICE_MANAGE, MaQuyen.STOCK_PROPOSAL_CREATE));
 
   // Dữ liệu danh sách & cây thiết bị
   const [treeData, setTreeData] = useState<ThietBiListDto[]>([]);
@@ -122,9 +156,14 @@ export const EquipmentView: React.FC = () => {
   const [phuTungs, setPhuTungs] = useState<PhuTungDto[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
 
-  // Bộ lọc tìm kiếm
+  // Bộ lọc tìm kiếm (mặc định ưu tiên lọc theo đơn vị/dây chuyền trực thuộc nếu là Người dùng thiết bị)
   const [keyword, setKeyword] = useState<string>('');
-  const [viTriId, setViTriId] = useState<string | undefined>(undefined);
+  const [viTriId, setViTriId] = useState<string | undefined>(
+    isOperatorRole && operatorDonViId ? operatorDonViId : undefined
+  );
+  const [hasAppliedOperatorUnit, setHasAppliedOperatorUnit] = useState<boolean>(
+    Boolean(isOperatorRole && operatorDonViId)
+  );
   const [boPhanId, setBoPhanId] = useState<string | undefined>(undefined);
   const [nhomId, setNhomId] = useState<string | undefined>(undefined);
   const [trangThai, setTrangThai] = useState<string | undefined>(undefined);
@@ -226,6 +265,13 @@ export const EquipmentView: React.FC = () => {
   useEffect(() => {
     loadMasterFilters();
   }, []);
+
+  useEffect(() => {
+    if (isOperatorRole && operatorDonViId && !hasAppliedOperatorUnit) {
+      setViTriId(operatorDonViId);
+      setHasAppliedOperatorUnit(true);
+    }
+  }, [isOperatorRole, operatorDonViId, hasAppliedOperatorUnit]);
 
   useEffect(() => {
     loadEquipmentData();
@@ -923,7 +969,9 @@ export const EquipmentView: React.FC = () => {
             Tài sản thiết bị
           </Title>
           <Paragraph type="secondary" style={{ margin: '4px 0 0 0' }}>
-            Quản lý hồ sơ kỹ thuật thiết bị 2 cấp cha – con, bảng thông số vận hành, ảnh đại diện & tài liệu hướng dẫn PDF, định mức linh kiện theo máy và lịch sử sửa chữa – thay thế phụ tùng.
+            {isOperatorRole
+              ? 'Tra cứu thông số vận hành, tài liệu hướng dẫn và tình trạng hoạt động của thiết bị.'
+              : 'Quản lý hồ sơ kỹ thuật thiết bị 2 cấp cha – con, bảng thông số vận hành, ảnh đại diện & tài liệu hướng dẫn PDF, định mức linh kiện theo máy và lịch sử sửa chữa – thay thế phụ tùng.'}
           </Paragraph>
         </div>
 
@@ -940,68 +988,70 @@ export const EquipmentView: React.FC = () => {
         )}
       </div>
 
-      {/* Khối KPI 5 Trạng thái vận hành thiết bị */}
-      <Row gutter={[12, 12]}>
-        <Col xs={12} sm={8} md={4}>
-          <Card size="small" style={{ borderRadius: 8, textAlign: 'center' }}>
-            <Statistic
-              title="Tổng thiết bị & cụm"
-              value={stats.total}
-              valueStyle={{ color: '#0f294a', fontWeight: 700 }}
-            />
-          </Card>
-        </Col>
-        <Col xs={12} sm={8} md={4}>
-          <Card size="small" style={{ borderRadius: 8, textAlign: 'center' }}>
-            <Statistic
-              title="Đang hoạt động"
-              value={stats.dangHoatDong}
-              prefix={<CheckCircleOutlined />}
-              valueStyle={{ color: '#52c41a', fontWeight: 700 }}
-            />
-          </Card>
-        </Col>
-        <Col xs={12} sm={8} md={4}>
-          <Card size="small" style={{ borderRadius: 8, textAlign: 'center' }}>
-            <Statistic
-              title="Đang bảo trì"
-              value={stats.dangBaoTri}
-              prefix={<SyncOutlined spin={stats.dangBaoTri > 0} />}
-              valueStyle={{ color: '#fa8c16', fontWeight: 700 }}
-            />
-          </Card>
-        </Col>
-        <Col xs={12} sm={8} md={4}>
-          <Card size="small" style={{ borderRadius: 8, textAlign: 'center' }}>
-            <Statistic
-              title="Dừng do sự cố"
-              value={stats.dungDoSuCo}
-              prefix={<CloseCircleOutlined />}
-              valueStyle={{ color: '#f5222d', fontWeight: 700 }}
-            />
-          </Card>
-        </Col>
-        <Col xs={12} sm={8} md={4}>
-          <Card size="small" style={{ borderRadius: 8, textAlign: 'center' }}>
-            <Statistic
-              title="Dự phòng"
-              value={stats.duPhong}
-              prefix={<PauseCircleOutlined />}
-              valueStyle={{ color: '#1890ff', fontWeight: 700 }}
-            />
-          </Card>
-        </Col>
-        <Col xs={12} sm={8} md={4}>
-          <Card size="small" style={{ borderRadius: 8, textAlign: 'center' }}>
-            <Statistic
-              title="Ngừng sử dụng"
-              value={stats.ngungSuDung}
-              prefix={<StopOutlined />}
-              valueStyle={{ color: '#8c8c8c', fontWeight: 700 }}
-            />
-          </Card>
-        </Col>
-      </Row>
+      {/* Khối KPI 5 Trạng thái vận hành thiết bị (Chỉ hiển thị cho Quản lý nhà máy & Trưởng bộ phận bảo trì) */}
+      {canViewEquipmentKpiCards && (
+        <Row gutter={[12, 12]}>
+          <Col xs={12} sm={8} md={4}>
+            <Card size="small" style={{ borderRadius: 8, textAlign: 'center' }}>
+              <Statistic
+                title="Tổng thiết bị & cụm"
+                value={stats.total}
+                valueStyle={{ color: '#0f294a', fontWeight: 700 }}
+              />
+            </Card>
+          </Col>
+          <Col xs={12} sm={8} md={4}>
+            <Card size="small" style={{ borderRadius: 8, textAlign: 'center' }}>
+              <Statistic
+                title="Đang hoạt động"
+                value={stats.dangHoatDong}
+                prefix={<CheckCircleOutlined />}
+                valueStyle={{ color: '#52c41a', fontWeight: 700 }}
+              />
+            </Card>
+          </Col>
+          <Col xs={12} sm={8} md={4}>
+            <Card size="small" style={{ borderRadius: 8, textAlign: 'center' }}>
+              <Statistic
+                title="Đang bảo trì"
+                value={stats.dangBaoTri}
+                prefix={<SyncOutlined spin={stats.dangBaoTri > 0} />}
+                valueStyle={{ color: '#fa8c16', fontWeight: 700 }}
+              />
+            </Card>
+          </Col>
+          <Col xs={12} sm={8} md={4}>
+            <Card size="small" style={{ borderRadius: 8, textAlign: 'center' }}>
+              <Statistic
+                title="Dừng do sự cố"
+                value={stats.dungDoSuCo}
+                prefix={<CloseCircleOutlined />}
+                valueStyle={{ color: '#f5222d', fontWeight: 700 }}
+              />
+            </Card>
+          </Col>
+          <Col xs={12} sm={8} md={4}>
+            <Card size="small" style={{ borderRadius: 8, textAlign: 'center' }}>
+              <Statistic
+                title="Dự phòng"
+                value={stats.duPhong}
+                prefix={<PauseCircleOutlined />}
+                valueStyle={{ color: '#1890ff', fontWeight: 700 }}
+              />
+            </Card>
+          </Col>
+          <Col xs={12} sm={8} md={4}>
+            <Card size="small" style={{ borderRadius: 8, textAlign: 'center' }}>
+              <Statistic
+                title="Ngừng sử dụng"
+                value={stats.ngungSuDung}
+                prefix={<StopOutlined />}
+                valueStyle={{ color: '#8c8c8c', fontWeight: 700 }}
+              />
+            </Card>
+          </Col>
+        </Row>
+      )}
 
       {/* Khối Bộ lọc tra cứu */}
       <Card
@@ -1013,9 +1063,19 @@ export const EquipmentView: React.FC = () => {
           </Space>
         }
         extra={
-          <Button icon={<ReloadOutlined />} onClick={handleResetFilters}>
-            Đặt lại
-          </Button>
+          <Space wrap>
+            {isOperatorRole && operatorDonViId && viTriId !== operatorDonViId && (
+              <Button
+                type="dashed"
+                onClick={() => setViTriId(operatorDonViId)}
+              >
+                Thiết bị đơn vị của tôi
+              </Button>
+            )}
+            <Button icon={<ReloadOutlined />} onClick={handleResetFilters}>
+              {isOperatorRole ? 'Xem toàn xưởng' : 'Đặt lại'}
+            </Button>
+          </Space>
         }
       >
         <Row gutter={[12, 12]} align="middle">

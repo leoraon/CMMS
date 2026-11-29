@@ -133,7 +133,7 @@ public class EquipmentAndIncidentTests
         Assert.Equal("DangHoatDong", h.Db.THIET_BI.Find("TB-CNC-01")!.TrangThaiVanHanh);
         Assert.Equal("DungDoSuCo", h.Db.THIET_BI.Find("TB-CNC-02")!.TrangThaiVanHanh);
 
-        // Trưởng BP đánh giá phê duyệt
+        // Trưởng BP đánh giá phê duyệt (có chọn mã lỗi sơ bộ)
         var approve = await ycSvc.DuyetHoacTuChoiAsync(create.Data.YeuCauId, new DuyetYeuCauReq
         {
             LaPheDuyet = true,
@@ -146,7 +146,30 @@ public class EquipmentAndIncidentTests
         Assert.True(approve.Success);
         Assert.Equal(1, approve.Data!.MucUuTienDeXuatId);
         Assert.Equal(1, approve.Data.MucUuTienChinhThucId);
+        Assert.Equal("LOI-RO-RI-DAU", approve.Data.MaLoiId);
         Assert.Equal("DaPheDuyet", approve.Data.TrangThaiYeuCau);
+
+        // Kiểm chứng phê duyệt yêu cầu báo hỏng khi chưa rõ nguyên nhân (MaLoiId = null)
+        var createUnknownFault = await ycSvc.TaoYeuCauAsync(new TaoSuaYeuCauReq
+        {
+            ThietBiId = "TB-CNC-01",
+            MoTaTrieuChung = "Máy phát tiếng kêu lạ chưa rõ nguyên nhân",
+            MayDangDung = false,
+            MucUuTienDeXuatId = 3
+        }, "NV013");
+        Assert.True(createUnknownFault.Success);
+
+        var approveWithoutFault = await ycSvc.DuyetHoacTuChoiAsync(createUnknownFault.Data!.YeuCauId, new DuyetYeuCauReq
+        {
+            LaPheDuyet = true,
+            MaLoiId = null,
+            NhanDinhNguyenNhanSoBo = "Chờ KTV tháo máy kiểm tra thực tế",
+            MucUuTienChinhThucId = 2,
+            HuongXuLy = CmmsConstants.HuongXuLy.SuaChuaTheoKeHoach
+        }, "NV002");
+        Assert.True(approveWithoutFault.Success);
+        Assert.Null(approveWithoutFault.Data!.MaLoiId);
+        Assert.Equal("DaPheDuyet", approveWithoutFault.Data.TrangThaiYeuCau);
     }
 
     private sealed class DummyEnv(string root) : IWebHostEnvironment

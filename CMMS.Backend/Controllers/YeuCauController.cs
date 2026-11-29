@@ -26,11 +26,24 @@ public class YeuCauController(IYeuCauService svc) : ApiControllerBase
         [FromQuery] string? trangThai,
         [FromQuery] string? nguoiBaoId,
         [FromQuery] bool chiQuaHan = false)
-        => FromResult(await svc.GetDanhSachAsync(trangThai, nguoiBaoId, chiQuaHan));
+    {
+        var effectiveNguoiBaoId = IsNguoiDungThietBi
+            ? (string.IsNullOrWhiteSpace(CurrentNhanVienId) ? "__NONE__" : CurrentNhanVienId)
+            : nguoiBaoId;
+        return FromResult(await svc.GetDanhSachAsync(trangThai, effectiveNguoiBaoId, chiQuaHan));
+    }
 
     [HttpGet("yeucau/{id}")]
     public async Task<IActionResult> GetById(string id)
-        => FromResult(await svc.GetByIdAsync(id));
+    {
+        var res = await svc.GetByIdAsync(id);
+        if (res.Success && res.Data != null && IsNguoiDungThietBi && res.Data.NguoiBaoId != CurrentNhanVienId)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden,
+                ApiResponse<YeuCauBaoTriDto>.Fail("Bạn chỉ được phép xem phiếu báo hỏng do chính mình lập."));
+        }
+        return FromResult(res);
+    }
 
     [HttpPost("yeucau")]
     [RequirePermission(MaQuyen.REQUEST_CREATE, MaQuyen.REQUEST_APPROVE)]

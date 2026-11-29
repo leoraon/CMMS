@@ -14,6 +14,9 @@ public class LoginResponse
     public string NhanVienId { get; set; } = string.Empty;
     public string TenDangNhap { get; set; } = string.Empty;
     public string HoTen { get; set; } = string.Empty;
+    public string ChucVu { get; set; } = string.Empty;
+    public string DonViId { get; set; } = string.Empty;
+    public string TenDonVi { get; set; } = string.Empty;
     public int VaiTroId { get; set; }
     public string TenVaiTro { get; set; } = string.Empty;
     public List<string> Permissions { get; set; } = [];

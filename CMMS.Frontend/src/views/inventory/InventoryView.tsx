@@ -44,6 +44,7 @@ import {
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { inventoryApi } from '../../api/inventoryApi';
+import { maintenanceApi } from '../../api/maintenanceApi';
 import { useAuthStore } from '../../store/authStore';
 import {
   LoaiCapNhatKhoMetaMap,
@@ -70,26 +71,70 @@ export const InventoryView: React.FC = () => {
   const { user, hasPermission } = useAuthStore();
   const currentNhanVienId = user?.nhanVienId || '';
 
-  // Phân quyền RBAC theo đặc tả Phân hệ 5.0
-  const canCreateProposal = hasPermission(MaQuyen.STOCK_PROPOSAL_CREATE);
-  const canApproveStockUpdate = hasPermission(MaQuyen.STOCK_ADJUST_APPROVE);
-  const canDeclareUsage = hasPermission(
-    MaQuyen.MATERIAL_DECLARE,
-    MaQuyen.WO_EXECUTE
-  );
-  const canApproveOverdraft = hasPermission(
-    MaQuyen.STOCK_ADJUST_APPROVE,
-    MaQuyen.STOCK_PROPOSAL_CREATE,
-    MaQuyen.WO_CREATE_DISPATCH
-  );
-  const canConfirmIssue = hasPermission(
-    MaQuyen.STOCK_PROPOSAL_CREATE,
-    MaQuyen.WO_CREATE_DISPATCH
-  );
+  const isPlantManagerRole =
+    user?.vaiTroId === 2 || user?.tenVaiTro === 'Quản lý nhà máy';
+  const isMaintenanceLeadRole =
+    !isPlantManagerRole &&
+    (user?.vaiTroId === 3 ||
+      user?.tenVaiTro === 'Trưởng bộ phận bảo trì' ||
+      (hasPermission(
+        MaQuyen.WO_CREATE_DISPATCH,
+        MaQuyen.DEVICE_MANAGE,
+        MaQuyen.CHECKLIST_MANAGE,
+        MaQuyen.STOCK_PROPOSAL_CREATE
+      ) &&
+        !hasPermission(
+          MaQuyen.STOCK_ADJUST_APPROVE,
+          MaQuyen.USER_MANAGE,
+          MaQuyen.KPI_MONITOR,
+          MaQuyen.REPORT_VIEW_ALL
+        )));
+  const isTechnicianRole =
+    !isPlantManagerRole &&
+    !isMaintenanceLeadRole &&
+    (user?.vaiTroId === 4 ||
+      user?.tenVaiTro === 'Kỹ thuật viên' ||
+      (hasPermission(MaQuyen.WO_EXECUTE, MaQuyen.MATERIAL_DECLARE) &&
+        !hasPermission(
+          MaQuyen.STOCK_PROPOSAL_CREATE,
+          MaQuyen.STOCK_ADJUST_APPROVE,
+          MaQuyen.WO_CREATE_DISPATCH,
+          MaQuyen.KPI_MONITOR,
+          MaQuyen.REPORT_VIEW_ALL
+        )));
+
+  // Phân quyền RBAC theo đặc tả Phân hệ 5.0 (Trưởng BP bảo trì kiêm điều phối vật tư bảo trì nội bộ xưởng, Quản lý nhà máy giám sát và phê duyệt)
+  const canCreateProposal =
+    !isTechnicianRole &&
+    !isPlantManagerRole &&
+    (isMaintenanceLeadRole || hasPermission(MaQuyen.STOCK_PROPOSAL_CREATE));
+  const canApproveStockUpdate =
+    !isTechnicianRole &&
+    !isMaintenanceLeadRole &&
+    (isPlantManagerRole || hasPermission(MaQuyen.STOCK_ADJUST_APPROVE));
+  const canDeclareUsage =
+    !isPlantManagerRole &&
+    (isTechnicianRole ||
+      hasPermission(MaQuyen.MATERIAL_DECLARE, MaQuyen.WO_EXECUTE));
+  const canApproveOverdraft =
+    !isTechnicianRole &&
+    (isPlantManagerRole ||
+      isMaintenanceLeadRole ||
+      hasPermission(
+        MaQuyen.STOCK_ADJUST_APPROVE,
+        MaQuyen.STOCK_PROPOSAL_CREATE,
+        MaQuyen.WO_CREATE_DISPATCH
+      ));
+  const canConfirmIssue =
+    !isTechnicianRole &&
+    !isPlantManagerRole &&
+    (isMaintenanceLeadRole ||
+      hasPermission(MaQuyen.STOCK_PROPOSAL_CREATE, MaQuyen.WO_CREATE_DISPATCH));
 
   // Nếu là KTV chỉ có quyền khai báo/xem xuất dùng thì mặc định mở tab Xuất dùng
   const defaultTab =
-    !canCreateProposal && !canApproveStockUpdate && canDeclareUsage
+    isTechnicianRole ||
+    (!canCreateProposal && !canApproveStockUpdate && canDeclareUsage)
       ? 'issue'
       : 'replenish';
 
@@ -131,6 +176,7 @@ export const InventoryView: React.FC = () => {
   // TAB 2: QUẢN LÝ XUẤT DÙNG & ĐỐI CHIẾU DỰ TRÙ – THỰC DÙNG (5.2.1 & 5.2.2)
   // ============================================================================
   const [issueVouchers, setIssueVouchers] = useState<PhieuDuTruXuatDto[]>([]);
+  const [myAssignedWoIds, setMyAssignedWoIds] = useState<string[]>([]);
   const [issuesLoading, setIssuesLoading] = useState<boolean>(false);
   const [issueStatusFilter, setIssueStatusFilter] = useState<string | undefined>(
     undefined
@@ -209,11 +255,19 @@ export const InventoryView: React.FC = () => {
   const loadIssueVouchers = async () => {
     setIssuesLoading(true);
     try {
-      const res = await inventoryApi.getPhieuXuats({
-        trangThai: issueStatusFilter,
-      });
+      const [res, woRes] = await Promise.all([
+        inventoryApi.getPhieuXuats({
+          trangThai: issueStatusFilter,
+        }),
+        isTechnicianRole && currentNhanVienId
+          ? maintenanceApi.getLenhBaoTris({ ktvId: currentNhanVienId })
+          : Promise.resolve(null),
+      ]);
       if (res.success && res.data) {
         setIssueVouchers(res.data);
+      }
+      if (woRes && woRes.success && woRes.data) {
+        setMyAssignedWoIds(woRes.data.map((w) => w.lenhBaoTriId));
       }
     } catch (err: any) {
       message.error(
@@ -225,20 +279,26 @@ export const InventoryView: React.FC = () => {
   };
 
   const refreshAllInventoryData = async () => {
-    await Promise.all([loadSpareParts(), loadStockUpdates(), loadIssueVouchers()]);
+    if (isTechnicianRole) {
+      await Promise.all([loadSpareParts(), loadIssueVouchers()]);
+    } else {
+      await Promise.all([loadSpareParts(), loadStockUpdates(), loadIssueVouchers()]);
+    }
   };
 
   useEffect(() => {
     refreshAllInventoryData();
-  }, []);
+  }, [isTechnicianRole, currentNhanVienId]);
 
   useEffect(() => {
-    loadStockUpdates();
-  }, [updateStatusFilter]);
+    if (!isTechnicianRole) {
+      loadStockUpdates();
+    }
+  }, [updateStatusFilter, isTechnicianRole]);
 
   useEffect(() => {
     loadIssueVouchers();
-  }, [issueStatusFilter]);
+  }, [issueStatusFilter, isTechnicianRole, currentNhanVienId]);
 
   // Map tra cứu nhanh phụ tùng theo mã
   const partMap = useMemo(() => {
@@ -455,9 +515,20 @@ export const InventoryView: React.FC = () => {
   // ============================================================================
   // NGHIỆP VỤ 5.2: QUẢN LÝ XUẤT DÙNG, ĐỐI CHIẾU & DUYỆT VƯỢT DỰ TRÙ
   // ============================================================================
+  const assignedWoIdSet = useMemo(
+    () => new Set<string>(myAssignedWoIds),
+    [myAssignedWoIds]
+  );
+
+  // Tập phiếu xuất thuộc phạm vi vai trò hiện tại (KTV chỉ thấy phiếu thuộc lệnh được phân công)
+  const scopedIssueVouchers = useMemo(() => {
+    if (!isTechnicianRole) return issueVouchers;
+    return issueVouchers.filter((v) => assignedWoIdSet.has(v.lenhBaoTriId));
+  }, [issueVouchers, isTechnicianRole, assignedWoIdSet]);
+
   const filteredIssueVouchers = useMemo(() => {
     const kw = issueKeyword.trim().toLowerCase();
-    return issueVouchers.filter((v) => {
+    return scopedIssueVouchers.filter((v) => {
       if (issueOnlyVariance) {
         const hasDiff = v.chiTiet.some(
           (c) =>
@@ -482,22 +553,24 @@ export const InventoryView: React.FC = () => {
         )
       );
     });
-  }, [issueVouchers, issueKeyword, issueOnlyVariance]);
+  }, [scopedIssueVouchers, issueKeyword, issueOnlyVariance]);
 
   const issueStats = useMemo(() => {
     return {
-      total: issueVouchers.length,
-      reserved: issueVouchers.filter((v) => v.trangThaiPhieu === 'DangDuTru').length,
-      waitingOverdraft: issueVouchers.filter(
+      total: scopedIssueVouchers.length,
+      reserved: scopedIssueVouchers.filter((v) => v.trangThaiPhieu === 'DangDuTru')
+        .length,
+      waitingOverdraft: scopedIssueVouchers.filter(
         (v) => v.trangThaiPhieu === 'ChoDuyetVuotDuTru'
       ).length,
-      waitingIssue: issueVouchers.filter(
+      waitingIssue: scopedIssueVouchers.filter(
         (v) => v.trangThaiPhieu === 'DaKhaiBaoThucDung'
       ).length,
-      issued: issueVouchers.filter((v) => v.trangThaiPhieu === 'DaXacNhanTruTon')
-        .length,
+      issued: scopedIssueVouchers.filter(
+        (v) => v.trangThaiPhieu === 'DaXacNhanTruTon'
+      ).length,
     };
-  }, [issueVouchers]);
+  }, [scopedIssueVouchers]);
 
   const handleOpenDeclareModal = (phieu: PhieuDuTruXuatDto) => {
     setDeclareTarget(phieu);
@@ -1230,6 +1303,139 @@ export const InventoryView: React.FC = () => {
     },
   ];
 
+  const renderIssueVouchersSection = () => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {isTechnicianRole && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+            paddingBottom: 12,
+            borderBottom: '1px solid #f0f0f0',
+          }}
+        >
+          <Space>
+            <FileDoneOutlined style={{ color: '#008080', fontSize: 16 }} />
+            <Text strong style={{ fontSize: 16, color: '#0f294a' }}>
+              Phiếu xuất vật tư theo lệnh của tôi (BM-05) ({filteredIssueVouchers.length})
+            </Text>
+          </Space>
+        </div>
+      )}
+
+      {/* KPIs 5.2 */}
+      <Row gutter={[16, 16]}>
+        <Col xs={12} sm={6}>
+          <Card size="small" style={{ borderRadius: 8, background: '#e6f7ff' }}>
+            <Statistic
+              title="Đang dự trù (Giữ chỗ)"
+              value={issueStats.reserved}
+              valueStyle={{ color: '#096dd9' }}
+              prefix={<ClockCircleOutlined />}
+            />
+          </Card>
+        </Col>
+        <Col xs={12} sm={6}>
+          <Card size="small" style={{ borderRadius: 8, background: '#fff7e6' }}>
+            <Statistic
+              title="Chờ duyệt vượt dự trù"
+              value={issueStats.waitingOverdraft}
+              valueStyle={{ color: '#d46b08' }}
+              prefix={<WarningOutlined />}
+            />
+          </Card>
+        </Col>
+        <Col xs={12} sm={6}>
+          <Card size="small" style={{ borderRadius: 8, background: '#e6fffb' }}>
+            <Statistic
+              title="Chờ xác nhận xuất trừ kho"
+              value={issueStats.waitingIssue}
+              valueStyle={{ color: '#08979c' }}
+              prefix={<SafetyCertificateOutlined />}
+            />
+          </Card>
+        </Col>
+        <Col xs={12} sm={6}>
+          <Card size="small" style={{ borderRadius: 8, background: '#f6ffed' }}>
+            <Statistic
+              title="Đã xác nhận xuất & trừ tồn"
+              value={issueStats.issued}
+              valueStyle={{ color: '#389e0d' }}
+              prefix={<CheckCircleOutlined />}
+            />
+          </Card>
+        </Col>
+      </Row>
+
+      {/* Bộ lọc 5.2 */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 12,
+        }}
+      >
+        <Space wrap>
+          <Input
+            placeholder="Tìm mã phiếu xuất, mã lệnh, thiết bị, phụ tùng..."
+            prefix={<SearchOutlined />}
+            allowClear
+            style={{ width: 310 }}
+            value={issueKeyword}
+            onChange={(e) => setIssueKeyword(e.target.value)}
+          />
+          <Select
+            placeholder="Lọc trạng thái phiếu xuất"
+            allowClear
+            style={{ width: 225 }}
+            value={issueStatusFilter}
+            onChange={(val) => setIssueStatusFilter(val)}
+            options={[
+              {
+                value: 'DangDuTru',
+                label: 'Đang dự trù (Giữ chỗ)',
+              },
+              {
+                value: 'ChoDuyetVuotDuTru',
+                label: 'Chờ duyệt vượt dự trù',
+              },
+              {
+                value: 'DaKhaiBaoThucDung',
+                label: 'Đã khai báo thực dùng',
+              },
+              {
+                value: 'DaXacNhanTruTon',
+                label: 'Đã xác nhận xuất kho',
+              },
+              { value: 'DaHuy', label: 'Đã hủy' },
+            ]}
+          />
+          <Space size={6}>
+            <Switch
+              checked={issueOnlyVariance}
+              onChange={(checked) => setIssueOnlyVariance(checked)}
+            />
+            <Text>Chỉ hiện phiếu có chênh lệch / vượt dự trù</Text>
+          </Space>
+        </Space>
+      </div>
+
+      <Table
+        rowKey="phieuXuatId"
+        columns={issueColumns}
+        dataSource={filteredIssueVouchers}
+        loading={issuesLoading}
+        pagination={{ pageSize: 8, showSizeChanger: true }}
+        scroll={{ x: 'max-content' }}
+      />
+    </div>
+  );
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {/* Header Phân hệ 5.0 */}
@@ -1244,10 +1450,14 @@ export const InventoryView: React.FC = () => {
       >
         <div>
           <Title level={3} style={{ margin: 0, color: '#0f294a' }}>
-            Kho phụ tùng & vật tư
+            {isTechnicianRole
+              ? 'Phiếu xuất vật tư theo lệnh của tôi (BM-05)'
+              : 'Kho phụ tùng & vật tư'}
           </Title>
           <Paragraph type="secondary" style={{ margin: '4px 0 0 0' }}>
-            Quản lý bổ sung từ kho ngoài & điều chỉnh kiểm kê (Quản lý nhà máy phê duyệt), đối chiếu thực dùng – dự trù, xác nhận xuất kho trừ tồn vật lý và cảnh báo chạm ngưỡng tồn tối thiểu.
+            {isTechnicianRole
+              ? 'Tra cứu và đối chiếu các phiếu dự trù & xuất dùng phụ tùng (BM-05) thuộc các lệnh bảo trì được phân công cho bạn, hỗ trợ khai báo số lượng vật tư thực tế sử dụng tại hiện trường.'
+              : 'Quản lý bổ sung từ kho ngoài & điều chỉnh kiểm kê (Quản lý nhà máy phê duyệt), đối chiếu thực dùng – dự trù, xác nhận xuất kho trừ tồn vật lý và cảnh báo chạm ngưỡng tồn tối thiểu.'}
           </Paragraph>
         </div>
 
@@ -1277,7 +1487,7 @@ export const InventoryView: React.FC = () => {
       </div>
 
       {/* Banner cảnh báo phụ tùng chạm ngưỡng tồn tối thiểu (5.2.3) */}
-      {lowStockParts.length > 0 && (
+      {!isTechnicianRole && lowStockParts.length > 0 && (
         <Alert
           type="warning"
           showIcon
@@ -1336,332 +1546,228 @@ export const InventoryView: React.FC = () => {
         />
       )}
 
-      {/* Tabs Nghiệp vụ Kho 5.1 & 5.2 */}
-      <Card style={{ borderRadius: 10 }} styles={{ body: { paddingTop: 12 } }}>
-        <Tabs
-          activeKey={activeTab}
-          onChange={setActiveTab}
-          items={[
-            {
-              key: 'replenish',
-              label: (
-                <Space>
-                  <SwapOutlined />
-                  <span>Bổ sung & Kiểm kê tồn kho</span>
-                  {updateStats.pending > 0 && (
-                    <Badge count={updateStats.pending} style={{ backgroundColor: '#faad14' }} />
-                  )}
-                </Space>
-              ),
-              children: (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                  {/* KPIs 5.1 */}
-                  <Row gutter={[16, 16]}>
-                    <Col xs={12} sm={6}>
-                      <Card size="small" style={{ borderRadius: 8, background: '#f8fafc' }}>
-                        <Statistic
-                          title="Tổng số phiếu cập nhật"
-                          value={updateStats.total}
-                          prefix={<InboxOutlined style={{ color: '#008080' }} />}
-                        />
-                      </Card>
-                    </Col>
-                    <Col xs={12} sm={6}>
-                      <Card size="small" style={{ borderRadius: 8, background: '#fffbe6' }}>
-                        <Statistic
-                          title="Chờ Quản lý nhà máy duyệt"
-                          value={updateStats.pending}
-                          valueStyle={{ color: '#d48806' }}
-                          prefix={<ClockCircleOutlined />}
-                        />
-                      </Card>
-                    </Col>
-                    <Col xs={12} sm={6}>
-                      <Card size="small" style={{ borderRadius: 8, background: '#f6ffed' }}>
-                        <Statistic
-                          title="Đã xác nhận cộng/khớp tồn"
-                          value={updateStats.confirmed}
-                          valueStyle={{ color: '#389e0d' }}
-                          prefix={<CheckCircleOutlined />}
-                        />
-                      </Card>
-                    </Col>
-                    <Col xs={12} sm={6}>
-                      <Card size="small" style={{ borderRadius: 8, background: '#fff1f0' }}>
-                        <Statistic
-                          title="Đã từ chối"
-                          value={updateStats.rejected}
-                          valueStyle={{ color: '#cf1322' }}
-                          prefix={<CloseCircleOutlined />}
-                        />
-                      </Card>
-                    </Col>
-                  </Row>
+      {/* Nội dung chính Phân hệ Kho 5.1 & 5.2 */}
+      {isTechnicianRole ? (
+        <Card style={{ borderRadius: 10 }}>
+          {renderIssueVouchersSection()}
+        </Card>
+      ) : (
+        <Card style={{ borderRadius: 10 }} styles={{ body: { paddingTop: 12 } }}>
+          <Tabs
+            activeKey={activeTab}
+            onChange={setActiveTab}
+            items={[
+              {
+                key: 'replenish',
+                label: (
+                  <Space>
+                    <SwapOutlined />
+                    <span>Bổ sung & Kiểm kê tồn kho</span>
+                    {updateStats.pending > 0 && (
+                      <Badge count={updateStats.pending} style={{ backgroundColor: '#faad14' }} />
+                    )}
+                  </Space>
+                ),
+                children: (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                    {/* KPIs 5.1 */}
+                    <Row gutter={[16, 16]}>
+                      <Col xs={12} sm={6}>
+                        <Card size="small" style={{ borderRadius: 8, background: '#f8fafc' }}>
+                          <Statistic
+                            title="Tổng số phiếu cập nhật"
+                            value={updateStats.total}
+                            prefix={<InboxOutlined style={{ color: '#008080' }} />}
+                          />
+                        </Card>
+                      </Col>
+                      <Col xs={12} sm={6}>
+                        <Card size="small" style={{ borderRadius: 8, background: '#fffbe6' }}>
+                          <Statistic
+                            title="Chờ Quản lý nhà máy duyệt"
+                            value={updateStats.pending}
+                            valueStyle={{ color: '#d48806' }}
+                            prefix={<ClockCircleOutlined />}
+                          />
+                        </Card>
+                      </Col>
+                      <Col xs={12} sm={6}>
+                        <Card size="small" style={{ borderRadius: 8, background: '#f6ffed' }}>
+                          <Statistic
+                            title="Đã xác nhận cộng/khớp tồn"
+                            value={updateStats.confirmed}
+                            valueStyle={{ color: '#389e0d' }}
+                            prefix={<CheckCircleOutlined />}
+                          />
+                        </Card>
+                      </Col>
+                      <Col xs={12} sm={6}>
+                        <Card size="small" style={{ borderRadius: 8, background: '#fff1f0' }}>
+                          <Statistic
+                            title="Đã từ chối"
+                            value={updateStats.rejected}
+                            valueStyle={{ color: '#cf1322' }}
+                            prefix={<CloseCircleOutlined />}
+                          />
+                        </Card>
+                      </Col>
+                    </Row>
 
-                  {/* Bộ lọc 5.1 */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: 12,
-                    }}
-                  >
-                    <Space wrap>
-                      <Input
-                        placeholder="Tìm mã phiếu, chứng từ kho ngoài, phụ tùng..."
-                        prefix={<SearchOutlined />}
-                        allowClear
-                        style={{ width: 290 }}
-                        value={updateKeyword}
-                        onChange={(e) => setUpdateKeyword(e.target.value)}
-                      />
-                      <Select
-                        placeholder="Lọc loại phiếu"
-                        allowClear
-                        style={{ width: 200 }}
-                        value={updateTypeFilter}
-                        onChange={(val) => setUpdateTypeFilter(val)}
-                        options={[
-                          {
-                            value: 'BoSungTuKhoNgoai',
-                            label: 'Bổ sung từ kho ngoài',
-                          },
-                          {
-                            value: 'DieuChinhKiemKe',
-                            label: 'Điều chỉnh kiểm kê',
-                          },
-                        ]}
-                      />
-                      <Select
-                        placeholder="Lọc trạng thái duyệt"
-                        allowClear
-                        style={{ width: 210 }}
-                        value={updateStatusFilter}
-                        onChange={(val) => setUpdateStatusFilter(val)}
-                        options={[
-                          {
-                            value: 'ChoXacNhan',
-                            label: 'Chờ Quản lý xác nhận',
-                          },
-                          {
-                            value: 'DaXacNhan',
-                            label: 'Đã xác nhận cộng/khớp tồn',
-                          },
-                          { value: 'TuChoi', label: 'Đã từ chối' },
-                        ]}
-                      />
-                    </Space>
-                  </div>
+                    {/* Bộ lọc 5.1 */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: 12,
+                      }}
+                    >
+                      <Space wrap>
+                        <Input
+                          placeholder="Tìm mã phiếu, chứng từ kho ngoài, phụ tùng..."
+                          prefix={<SearchOutlined />}
+                          allowClear
+                          style={{ width: 290 }}
+                          value={updateKeyword}
+                          onChange={(e) => setUpdateKeyword(e.target.value)}
+                        />
+                        <Select
+                          placeholder="Lọc loại phiếu"
+                          allowClear
+                          style={{ width: 200 }}
+                          value={updateTypeFilter}
+                          onChange={(val) => setUpdateTypeFilter(val)}
+                          options={[
+                            {
+                              value: 'BoSungTuKhoNgoai',
+                              label: 'Bổ sung từ kho ngoài',
+                            },
+                            {
+                              value: 'DieuChinhKiemKe',
+                              label: 'Điều chỉnh kiểm kê',
+                            },
+                          ]}
+                        />
+                        <Select
+                          placeholder="Lọc trạng thái duyệt"
+                          allowClear
+                          style={{ width: 210 }}
+                          value={updateStatusFilter}
+                          onChange={(val) => setUpdateStatusFilter(val)}
+                          options={[
+                            {
+                              value: 'ChoXacNhan',
+                              label: 'Chờ Quản lý xác nhận',
+                            },
+                            {
+                              value: 'DaXacNhan',
+                              label: 'Đã xác nhận cộng/khớp tồn',
+                            },
+                            { value: 'TuChoi', label: 'Đã từ chối' },
+                          ]}
+                        />
+                      </Space>
+                    </div>
 
-                  <Table
-                    rowKey="phieuCapNhatId"
-                    columns={updateColumns}
-                    dataSource={filteredStockUpdates}
-                    loading={updatesLoading}
-                    pagination={{ pageSize: 8, showSizeChanger: true }}
-                    scroll={{ x: 'max-content' }}
-                  />
-                </div>
-              ),
-            },
-            {
-              key: 'issue',
-              label: (
-                <Space>
-                  <FileDoneOutlined />
-                  <span>Xuất dùng & Đối chiếu dự trù (BM-05)</span>
-                  {(issueStats.waitingOverdraft + issueStats.waitingIssue) > 0 && (
-                    <Badge
-                      count={issueStats.waitingOverdraft + issueStats.waitingIssue}
-                      style={{ backgroundColor: '#fa541c' }}
+                    <Table
+                      rowKey="phieuCapNhatId"
+                      columns={updateColumns}
+                      dataSource={filteredStockUpdates}
+                      loading={updatesLoading}
+                      pagination={{ pageSize: 8, showSizeChanger: true }}
+                      scroll={{ x: 'max-content' }}
                     />
-                  )}
-                </Space>
-              ),
-              children: (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                  {/* KPIs 5.2 */}
-                  <Row gutter={[16, 16]}>
-                    <Col xs={12} sm={6}>
-                      <Card size="small" style={{ borderRadius: 8, background: '#e6f7ff' }}>
-                        <Statistic
-                          title="Đang dự trù (Giữ chỗ)"
-                          value={issueStats.reserved}
-                          valueStyle={{ color: '#096dd9' }}
-                          prefix={<ClockCircleOutlined />}
-                        />
-                      </Card>
-                    </Col>
-                    <Col xs={12} sm={6}>
-                      <Card size="small" style={{ borderRadius: 8, background: '#fff7e6' }}>
-                        <Statistic
-                          title="Chờ duyệt vượt dự trù"
-                          value={issueStats.waitingOverdraft}
-                          valueStyle={{ color: '#d46b08' }}
-                          prefix={<WarningOutlined />}
-                        />
-                      </Card>
-                    </Col>
-                    <Col xs={12} sm={6}>
-                      <Card size="small" style={{ borderRadius: 8, background: '#e6fffb' }}>
-                        <Statistic
-                          title="Chờ xác nhận xuất trừ kho"
-                          value={issueStats.waitingIssue}
-                          valueStyle={{ color: '#08979c' }}
-                          prefix={<SafetyCertificateOutlined />}
-                        />
-                      </Card>
-                    </Col>
-                    <Col xs={12} sm={6}>
-                      <Card size="small" style={{ borderRadius: 8, background: '#f6ffed' }}>
-                        <Statistic
-                          title="Đã xác nhận xuất & trừ tồn"
-                          value={issueStats.issued}
-                          valueStyle={{ color: '#389e0d' }}
-                          prefix={<CheckCircleOutlined />}
-                        />
-                      </Card>
-                    </Col>
-                  </Row>
-
-                  {/* Bộ lọc 5.2 */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: 12,
-                    }}
-                  >
-                    <Space wrap>
-                      <Input
-                        placeholder="Tìm mã phiếu xuất, mã lệnh, thiết bị, phụ tùng..."
-                        prefix={<SearchOutlined />}
-                        allowClear
-                        style={{ width: 310 }}
-                        value={issueKeyword}
-                        onChange={(e) => setIssueKeyword(e.target.value)}
-                      />
-                      <Select
-                        placeholder="Lọc trạng thái phiếu xuất"
-                        allowClear
-                        style={{ width: 225 }}
-                        value={issueStatusFilter}
-                        onChange={(val) => setIssueStatusFilter(val)}
-                        options={[
-                          {
-                            value: 'DangDuTru',
-                            label: 'Đang dự trù (Giữ chỗ)',
-                          },
-                          {
-                            value: 'ChoDuyetVuotDuTru',
-                            label: 'Chờ duyệt vượt dự trù',
-                          },
-                          {
-                            value: 'DaKhaiBaoThucDung',
-                            label: 'Đã khai báo thực dùng',
-                          },
-                          {
-                            value: 'DaXacNhanTruTon',
-                            label: 'Đã xác nhận xuất kho',
-                          },
-                          { value: 'DaHuy', label: 'Đã hủy' },
-                        ]}
-                      />
-                      <Space size={6}>
-                        <Switch
-                          checked={issueOnlyVariance}
-                          onChange={(checked) => setIssueOnlyVariance(checked)}
-                        />
-                        <Text>Chỉ hiện phiếu có chênh lệch / vượt dự trù</Text>
-                      </Space>
-                    </Space>
                   </div>
-
-                  <Table
-                    rowKey="phieuXuatId"
-                    columns={issueColumns}
-                    dataSource={filteredIssueVouchers}
-                    loading={issuesLoading}
-                    pagination={{ pageSize: 8, showSizeChanger: true }}
-                    scroll={{ x: 'max-content' }}
-                  />
-                </div>
-              ),
-            },
-            {
-              key: 'stock',
-              label: (
-                <Space>
-                  <InboxOutlined />
-                  <span>Kiểm soát tồn kho & Cảnh báo tối thiểu</span>
-                  {lowStockParts.length > 0 && (
-                    <Badge count={lowStockParts.length} />
-                  )}
-                </Space>
-              ),
-              children: (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: 12,
-                    }}
-                  >
-                    <Space wrap>
-                      <Input
-                        placeholder="Tìm mã, tên hoặc quy cách phụ tùng..."
-                        prefix={<SearchOutlined />}
-                        allowClear
-                        style={{ width: 280 }}
-                        value={stockKeyword}
-                        onChange={(e) => setStockKeyword(e.target.value)}
+                ),
+              },
+              {
+                key: 'issue',
+                label: (
+                  <Space>
+                    <FileDoneOutlined />
+                    <span>Xuất dùng & Đối chiếu dự trù (BM-05)</span>
+                    {(issueStats.waitingOverdraft + issueStats.waitingIssue) > 0 && (
+                      <Badge
+                        count={issueStats.waitingOverdraft + issueStats.waitingIssue}
+                        style={{ backgroundColor: '#fa541c' }}
                       />
-                      <Select
-                        placeholder="Lọc nhóm phụ tùng"
-                        allowClear
-                        style={{ width: 190 }}
-                        value={stockLoaiFilter}
-                        onChange={(val) => setStockLoaiFilter(val)}
-                        options={Object.entries(LoaiPhuTungMetaMap).map(
-                          ([k, v]) => ({
-                            value: k,
-                            label: v.text,
-                          })
-                        )}
-                      />
-                      <Space size={6}>
-                        <Switch
-                          checked={stockOnlyLow}
-                          onChange={(checked) => setStockOnlyLow(checked)}
+                    )}
+                  </Space>
+                ),
+                children: renderIssueVouchersSection(),
+              },
+              {
+                key: 'stock',
+                label: (
+                  <Space>
+                    <InboxOutlined />
+                    <span>Kiểm soát tồn kho & Cảnh báo tối thiểu</span>
+                    {lowStockParts.length > 0 && (
+                      <Badge count={lowStockParts.length} />
+                    )}
+                  </Space>
+                ),
+                children: (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: 12,
+                      }}
+                    >
+                      <Space wrap>
+                        <Input
+                          placeholder="Tìm mã, tên hoặc quy cách phụ tùng..."
+                          prefix={<SearchOutlined />}
+                          allowClear
+                          style={{ width: 280 }}
+                          value={stockKeyword}
+                          onChange={(e) => setStockKeyword(e.target.value)}
                         />
-                        <Text strong style={{ color: stockOnlyLow ? '#cf1322' : undefined }}>
-                          Chỉ hiển thị phụ tùng chạm ngưỡng tồn tối thiểu (
-                          {lowStockParts.length})
-                        </Text>
+                        <Select
+                          placeholder="Lọc nhóm phụ tùng"
+                          allowClear
+                          style={{ width: 190 }}
+                          value={stockLoaiFilter}
+                          onChange={(val) => setStockLoaiFilter(val)}
+                          options={Object.entries(LoaiPhuTungMetaMap).map(
+                            ([k, v]) => ({
+                              value: k,
+                              label: v.text,
+                            })
+                          )}
+                        />
+                        <Space size={6}>
+                          <Switch
+                            checked={stockOnlyLow}
+                            onChange={(checked) => setStockOnlyLow(checked)}
+                          />
+                          <Text strong style={{ color: stockOnlyLow ? '#cf1322' : undefined }}>
+                            Chỉ hiển thị phụ tùng chạm ngưỡng tồn tối thiểu (
+                            {lowStockParts.length})
+                          </Text>
+                        </Space>
                       </Space>
-                    </Space>
-                  </div>
+                    </div>
 
-                  <Table
-                    rowKey="phuTungId"
-                    columns={stockColumns}
-                    dataSource={filteredSpareParts}
-                    loading={partsLoading}
-                    pagination={{ pageSize: 10, showSizeChanger: true }}
-                    scroll={{ x: 'max-content' }}
-                  />
-                </div>
-              ),
-            },
-          ]}
-        />
-      </Card>
+                    <Table
+                      rowKey="phuTungId"
+                      columns={stockColumns}
+                      dataSource={filteredSpareParts}
+                      loading={partsLoading}
+                      pagination={{ pageSize: 10, showSizeChanger: true }}
+                      scroll={{ x: 'max-content' }}
+                    />
+                  </div>
+                ),
+              },
+            ]}
+          />
+        </Card>
+      )}
 
       {/* ==========================================================================
           MODAL 1: LẬP PHIẾU BỔ SUNG TỪ KHO NGOÀI / ĐIỀU CHỈNH KIỂM KÊ (5.1.1 & 5.1.2)

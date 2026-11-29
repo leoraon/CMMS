@@ -67,32 +67,54 @@ const { RangePicker } = DatePicker;
 export const SystemAdminView: React.FC = () => {
   const { user, hasPermission, setNetworkSource } = useAuthStore();
 
-  const canManageUsers = hasPermission(MaQuyen.USER_MANAGE);
-  const canApproveAccounts = hasPermission(MaQuyen.ACCOUNT_APPROVE);
+  const isAdminRole =
+    user?.vaiTroId === 1 || user?.tenVaiTro === 'Quản trị hệ thống';
+  const isPlantManagerRole =
+    !isAdminRole &&
+    (user?.vaiTroId === 2 || user?.tenVaiTro === 'Quản lý nhà máy');
+
+  const canManageUsers =
+    !isPlantManagerRole && (isAdminRole || hasPermission(MaQuyen.USER_MANAGE));
+  const canApproveAccounts =
+    !isAdminRole &&
+    (isPlantManagerRole || hasPermission(MaQuyen.ACCOUNT_APPROVE));
   const canViewAccountsTab = canManageUsers || canApproveAccounts;
 
-  const canManageRoles = hasPermission(MaQuyen.ROLE_MANAGE);
-  const canViewRolesTab = hasPermission(
-    MaQuyen.ROLE_MANAGE,
-    MaQuyen.ACCOUNT_APPROVE,
-    MaQuyen.REPORT_VIEW_ALL,
-    MaQuyen.KPI_MONITOR
-  );
+  const canManageRoles =
+    !isPlantManagerRole && (isAdminRole || hasPermission(MaQuyen.ROLE_MANAGE));
+  const canViewRolesTab =
+    !isPlantManagerRole &&
+    (isAdminRole || hasPermission(MaQuyen.ROLE_MANAGE));
 
-  const canAssignRole = hasPermission(MaQuyen.ROLE_MANAGE, MaQuyen.USER_MANAGE);
+  const canAssignRole =
+    !isPlantManagerRole &&
+    (isAdminRole || hasPermission(MaQuyen.ROLE_MANAGE, MaQuyen.USER_MANAGE));
 
-  const canViewAuditTab = hasPermission(
-    MaQuyen.AUDIT_VIEW,
-    MaQuyen.KPI_MONITOR,
-    MaQuyen.REPORT_VIEW_ALL
-  );
+  const canViewAuditTab =
+    !isPlantManagerRole &&
+    (isAdminRole || hasPermission(MaQuyen.AUDIT_VIEW));
+
+  const canViewTemplatesTab =
+    !isPlantManagerRole &&
+    (isAdminRole ||
+      hasPermission(
+        MaQuyen.SYSTEM_CONFIG,
+        MaQuyen.ROLE_MANAGE,
+        MaQuyen.AUDIT_VIEW
+      ));
 
   const defaultTabKey = useMemo(() => {
     if (canViewAccountsTab) return 'accounts';
     if (canViewRolesTab) return 'roles';
     if (canViewAuditTab) return 'audit';
-    return 'templates';
-  }, [canViewAccountsTab, canViewRolesTab, canViewAuditTab]);
+    if (canViewTemplatesTab) return 'templates';
+    return 'accounts';
+  }, [
+    canViewAccountsTab,
+    canViewRolesTab,
+    canViewAuditTab,
+    canViewTemplatesTab,
+  ]);
 
   const [activeTab, setActiveTab] = useState<string>(defaultTabKey);
 
@@ -1335,16 +1357,32 @@ export const SystemAdminView: React.FC = () => {
           },
         ]
       : []),
-    {
-      key: 'templates',
-      label: (
-        <span>
-          <FileTextOutlined /> Thư viện biểu mẫu
-        </span>
-      ),
-      children: <TemplatesTableSection />,
-    },
+    ...(canViewTemplatesTab
+      ? [
+          {
+            key: 'templates',
+            label: (
+              <span>
+                <FileTextOutlined /> Thư viện biểu mẫu
+              </span>
+            ),
+            children: <TemplatesTableSection />,
+          },
+        ]
+      : []),
   ];
+
+  useEffect(() => {
+    if (tabItems.length > 0 && !tabItems.some((t) => t.key === activeTab)) {
+      setActiveTab(tabItems[0].key);
+    }
+  }, [
+    canViewAccountsTab,
+    canViewRolesTab,
+    canViewAuditTab,
+    canViewTemplatesTab,
+    activeTab,
+  ]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -1353,7 +1391,9 @@ export const SystemAdminView: React.FC = () => {
           Quản trị hệ thống
         </Title>
         <Paragraph type="secondary" style={{ margin: '4px 0 0 0' }}>
-          Đề xuất cấp tài khoản, khóa/mở khóa, thiết lập vai trò phân quyền và tra cứu nhật ký hoạt động hệ thống.
+          {isPlantManagerRole
+            ? 'Xem trạng thái tài khoản toàn xưởng và phê duyệt hoặc từ chối kích hoạt các đề xuất cấp tài khoản mới.'
+            : 'Đề xuất cấp tài khoản, khóa/mở khóa, thiết lập vai trò phân quyền và tra cứu nhật ký hoạt động hệ thống.'}
         </Paragraph>
       </div>
 
