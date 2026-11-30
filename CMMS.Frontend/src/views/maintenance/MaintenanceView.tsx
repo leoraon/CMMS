@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Card,
   Tabs,
@@ -204,6 +204,8 @@ export const MaintenanceView: React.FC = () => {
   const [reqKeyword, setReqKeyword] = useState<string>('');
   const [reqOnlyOverdue, setReqOnlyOverdue] = useState<boolean>(false);
   const [reqOnlyMine, setReqOnlyMine] = useState<boolean>(false);
+  const [reqOnlyMachineDown, setReqOnlyMachineDown] = useState<boolean>(false);
+  const hasAutoSelectedPendingRef = useRef<boolean>(false);
 
   // Modal Lập / Sửa phiếu báo hỏng
   const [reqModalOpen, setReqModalOpen] = useState<boolean>(false);
@@ -245,6 +247,7 @@ export const MaintenanceView: React.FC = () => {
   const [planDeviceFilter, setPlanDeviceFilter] = useState<string | undefined>(undefined);
   const [planStatusFilter, setPlanStatusFilter] = useState<string | undefined>(undefined);
   const [planOnlyOverdue, setPlanOnlyOverdue] = useState<boolean>(false);
+  const [planOnlyDueSoon, setPlanOnlyDueSoon] = useState<boolean>(false);
   const [syncingPm, setSyncingPm] = useState<boolean>(false);
 
   // Modal Tạo / Sửa kế hoạch bảo trì định kỳ
@@ -271,6 +274,10 @@ export const MaintenanceView: React.FC = () => {
   const [woLoading, setWoLoading] = useState<boolean>(false);
   const [woTypeFilter, setWoTypeFilter] = useState<string | undefined>(undefined);
   const [woStatusFilter, setWoStatusFilter] = useState<string | undefined>(undefined);
+  const [woStatusGroupFilter, setWoStatusGroupFilter] = useState<
+    'waiting' | 'inProgress' | 'pendingClose' | undefined
+  >(undefined);
+  const [woOnlyOverdue, setWoOnlyOverdue] = useState<boolean>(false);
   const [woDeviceFilter, setWoDeviceFilter] = useState<string | undefined>(undefined);
   const [woKeyword, setWoKeyword] = useState<string>('');
   const [woOnlyMine, setWoOnlyMine] = useState<boolean>(isTechnicianOnly);
@@ -406,15 +413,22 @@ export const MaintenanceView: React.FC = () => {
     setRequestsLoading(true);
     try {
       const res = await maintenanceApi.getYeuCaus({
-        trangThai: reqStatusFilter,
         nguoiBaoId:
           (isOperatorRole || reqOnlyMine) && currentNhanVienId
             ? currentNhanVienId
             : undefined,
-        chiQuaHan: !isOperatorRole && reqOnlyOverdue ? true : undefined,
       });
       if (res.success && res.data) {
         setRequests(res.data);
+        if (!hasAutoSelectedPendingRef.current) {
+          hasAutoSelectedPendingRef.current = true;
+          const pendingCount = res.data.filter(
+            (r) => r.trangThaiYeuCau === 'ChoTiepNhan'
+          ).length;
+          if (canApproveRequest && pendingCount > 0) {
+            setReqStatusFilter('ChoTiepNhan');
+          }
+        }
       }
     } catch (err: any) {
       message.error(err.response?.data?.message || 'Không thể tải danh sách yêu cầu sự cố.');
@@ -429,8 +443,6 @@ export const MaintenanceView: React.FC = () => {
       const [khRes, fcRes] = await Promise.all([
         maintenanceApi.getKeHoachs({
           thietBiId: planDeviceFilter,
-          trangThai: planStatusFilter,
-          chiQuaHan: planOnlyOverdue || undefined,
         }),
         maintenanceApi.getLichDuKien({
           thietBiId: planDeviceFilter,
@@ -450,7 +462,6 @@ export const MaintenanceView: React.FC = () => {
     try {
       const res = await maintenanceApi.getLenhBaoTris({
         loaiLenh: woTypeFilter,
-        trangThai: woStatusFilter,
         thietBiId: woDeviceFilter,
         ktvId:
           (isTechnicianOnly || woOnlyMine) && currentNhanVienId
@@ -488,17 +499,16 @@ export const MaintenanceView: React.FC = () => {
 
   useEffect(() => {
     if (activeTab === 'requests') loadRequestsData();
-  }, [reqStatusFilter, reqOnlyOverdue, reqOnlyMine, currentNhanVienId]);
+  }, [reqOnlyMine, currentNhanVienId]);
 
   useEffect(() => {
     if (activeTab === 'plans') loadPlansData();
-  }, [planDeviceFilter, planStatusFilter, planOnlyOverdue]);
+  }, [planDeviceFilter]);
 
   useEffect(() => {
     if (activeTab === 'workorders') loadWorkOrdersData();
   }, [
     woTypeFilter,
-    woStatusFilter,
     woDeviceFilter,
     woOnlyMine,
     isTechnicianOnly,
@@ -515,21 +525,41 @@ export const MaintenanceView: React.FC = () => {
 
   const filteredRequests = useMemo(() => {
     const kw = reqKeyword.trim().toLowerCase();
-    if (!kw) return requests;
-    return requests.filter(
-      (r) =>
+    return requests.filter((r) => {
+      if (reqStatusFilter && r.trangThaiYeuCau !== reqStatusFilter) return false;
+      if (!isOperatorRole && reqOnlyOverdue && !r.isQuaHanPhanHoi) return false;
+      if (
+        reqOnlyMachineDown &&
+        !(
+          r.mayDangDung &&
+          !['HoanThanh', 'TuChoi', 'DaHuy'].includes(r.trangThaiYeuCau)
+        )
+      ) {
+        return false;
+      }
+      if (!kw) return true;
+      return (
         r.yeuCauId.toLowerCase().includes(kw) ||
         r.thietBiId.toLowerCase().includes(kw) ||
         r.tenThietBi.toLowerCase().includes(kw) ||
         r.moTaTrieuChung.toLowerCase().includes(kw) ||
         r.tenNguoiBao.toLowerCase().includes(kw)
-    );
-  }, [requests, reqKeyword]);
+      );
+    });
+  }, [
+    requests,
+    reqKeyword,
+    reqStatusFilter,
+    reqOnlyOverdue,
+    reqOnlyMachineDown,
+    isOperatorRole,
+  ]);
 
   const requestStats = useMemo(() => {
     return {
       total: requests.length,
       pending: requests.filter((r) => r.trangThaiYeuCau === 'ChoTiepNhan').length,
+      approvedWaitingWo: requests.filter((r) => r.trangThaiYeuCau === 'DaPheDuyet').length,
       inProgress: requests.filter((r) =>
         ['DaPheDuyet', 'DangXuLy'].includes(r.trangThaiYeuCau)
       ).length,
@@ -652,7 +682,7 @@ export const MaintenanceView: React.FC = () => {
     setEvalModalOpen(true);
   };
 
-  const handleEvaluateRequest = async (values: any) => {
+  const handleEvaluateRequest = async (values: any, dispatchImmediately = false) => {
     if (!evalTarget) return;
     setEvalSubmitting(true);
     try {
@@ -679,9 +709,13 @@ export const MaintenanceView: React.FC = () => {
               ? 'Đã phê duyệt yêu cầu báo hỏng.'
               : 'Đã từ chối yêu cầu báo hỏng.')
         );
+        const approvedTarget = res.data || evalTarget;
         setEvalModalOpen(false);
         loadRequestsData();
         loadCommonLookups();
+        if (isApprove && dispatchImmediately) {
+          handleOpenCreateWoFromReq(approvedTarget);
+        }
       } else {
         message.error(res.message || 'Không thể xử lý yêu cầu.');
       }
@@ -742,6 +776,23 @@ export const MaintenanceView: React.FC = () => {
   // ============================================================================
   // NGHIỆP VỤ TAB 2: KẾ HOẠCH BẢO TRÌ PHÒNG NGỪA (4.2)
   // ============================================================================
+  const filteredPlans = useMemo(() => {
+    return plans.filter((p) => {
+      if (planStatusFilter && p.trangThaiKeHoach !== planStatusFilter) return false;
+      if (planOnlyDueSoon && p.trangThaiHan !== 'SapDenHan') return false;
+      if (
+        planOnlyOverdue &&
+        !(
+          p.trangThaiHan === 'QuaHan_ChuaCoLenh' ||
+          p.trangThaiHan === 'QuaHan_DangCoLenh'
+        )
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [plans, planStatusFilter, planOnlyDueSoon, planOnlyOverdue]);
+
   const planStats = useMemo(() => {
     return {
       total: plans.length,
@@ -933,15 +984,42 @@ export const MaintenanceView: React.FC = () => {
   // ============================================================================
   const filteredWorkOrders = useMemo(() => {
     const kw = woKeyword.trim().toLowerCase();
-    if (!kw) return workOrders;
-    return workOrders.filter(
-      (w) =>
+    return workOrders.filter((w) => {
+      if (woStatusFilter && w.trangThaiLenh !== woStatusFilter) return false;
+      if (
+        woStatusGroupFilter === 'waiting' &&
+        !['MoiTao', 'DaPhanCong'].includes(w.trangThaiLenh)
+      ) {
+        return false;
+      }
+      if (
+        woStatusGroupFilter === 'inProgress' &&
+        !['DangThucHien', 'TamDung'].includes(w.trangThaiLenh)
+      ) {
+        return false;
+      }
+      if (
+        woStatusGroupFilter === 'pendingClose' &&
+        !['DaHoanThanh', 'DaNghiemThu'].includes(w.trangThaiLenh)
+      ) {
+        return false;
+      }
+      if (woOnlyOverdue && !w.isTreHan) return false;
+      if (!kw) return true;
+      return (
         w.lenhBaoTriId.toLowerCase().includes(kw) ||
         w.thietBiId.toLowerCase().includes(kw) ||
         w.tenThietBi.toLowerCase().includes(kw) ||
         w.noiDungCongViec.toLowerCase().includes(kw)
-    );
-  }, [workOrders, woKeyword]);
+      );
+    });
+  }, [
+    workOrders,
+    woKeyword,
+    woStatusFilter,
+    woStatusGroupFilter,
+    woOnlyOverdue,
+  ]);
 
   const isAssignedToCurrentWo = useMemo(() => {
     if (!woDetail || !currentNhanVienId) return false;
@@ -1908,11 +1986,51 @@ export const MaintenanceView: React.FC = () => {
       },
     ];
 
+    const isTotalActive = !reqStatusFilter && !reqOnlyOverdue && !reqOnlyMachineDown;
+    const isPendingActive =
+      reqStatusFilter === 'ChoTiepNhan' && !reqOnlyOverdue && !reqOnlyMachineDown;
+    const isWaitingDispatchActive =
+      !isOperatorRole &&
+      reqStatusFilter === 'DaPheDuyet' &&
+      !reqOnlyOverdue &&
+      !reqOnlyMachineDown;
+    const isOverdueOrInProgressActive = isOperatorRole
+      ? reqStatusFilter === 'DangXuLy' && !reqOnlyOverdue && !reqOnlyMachineDown
+      : reqOnlyOverdue;
+    const isMachineDownActive = !isOperatorRole && reqOnlyMachineDown;
+
+    const getStatCardStyle = (
+      isActive: boolean,
+      _activeColor: string,
+      clickable = true
+    ): React.CSSProperties => ({
+      borderRadius: 8,
+      cursor: clickable ? 'pointer' : 'default',
+      transition: 'all 0.2s ease',
+      border: isActive ? '2px solid #008080' : '1px solid #f0f0f0',
+      boxShadow: isActive ? '0 0 0 2px rgba(0, 128, 128, 0.18)' : undefined,
+      backgroundColor: isActive ? '#f0fdfa' : undefined,
+      height: '100%',
+    });
+
+    const reqColStyle: React.CSSProperties | undefined = !isOperatorRole
+      ? { flex: '1 1 180px' }
+      : undefined;
+
     return (
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
-        <Row gutter={[16, 16]}>
-          <Col xs={12} sm={6}>
-            <Card size="small" style={{ borderRadius: 8 }}>
+        <Row gutter={[12, 12]}>
+          <Col xs={12} sm={isOperatorRole ? 6 : 8} style={reqColStyle}>
+            <Card
+              size="small"
+              hoverable
+              style={getStatCardStyle(isTotalActive, '#0f294a')}
+              onClick={() => {
+                setReqStatusFilter(undefined);
+                setReqOnlyOverdue(false);
+                setReqOnlyMachineDown(false);
+              }}
+            >
               <Statistic
                 title={isOperatorRole ? 'Tổng phiếu đã gửi' : 'Tổng phiếu báo hỏng'}
                 value={requestStats.total}
@@ -1920,8 +2038,17 @@ export const MaintenanceView: React.FC = () => {
               />
             </Card>
           </Col>
-          <Col xs={12} sm={6}>
-            <Card size="small" style={{ borderRadius: 8 }}>
+          <Col xs={12} sm={isOperatorRole ? 6 : 8} style={reqColStyle}>
+            <Card
+              size="small"
+              hoverable
+              style={getStatCardStyle(isPendingActive, '#fa8c16')}
+              onClick={() => {
+                setReqStatusFilter('ChoTiepNhan');
+                setReqOnlyOverdue(false);
+                setReqOnlyMachineDown(false);
+              }}
+            >
               <Statistic
                 title="Đang chờ tiếp nhận"
                 value={requestStats.pending}
@@ -1929,8 +2056,47 @@ export const MaintenanceView: React.FC = () => {
               />
             </Card>
           </Col>
-          <Col xs={12} sm={6}>
-            <Card size="small" style={{ borderRadius: 8 }}>
+          {!isOperatorRole && (
+            <Col xs={12} sm={8} style={reqColStyle}>
+              <Card
+                size="small"
+                hoverable
+                style={getStatCardStyle(isWaitingDispatchActive, '#1890ff')}
+                onClick={() => {
+                  setReqStatusFilter('DaPheDuyet');
+                  setReqOnlyOverdue(false);
+                  setReqOnlyMachineDown(false);
+                }}
+              >
+                <Statistic
+                  title="Chờ phát lệnh"
+                  value={requestStats.approvedWaitingWo}
+                  prefix={<ToolOutlined />}
+                  valueStyle={{ color: '#1890ff', fontWeight: 700 }}
+                />
+              </Card>
+            </Col>
+          )}
+          <Col xs={12} sm={isOperatorRole ? 6 : 8} style={reqColStyle}>
+            <Card
+              size="small"
+              hoverable
+              style={getStatCardStyle(
+                isOverdueOrInProgressActive,
+                isOperatorRole ? '#008080' : '#f5222d'
+              )}
+              onClick={() => {
+                if (isOperatorRole) {
+                  setReqStatusFilter('DangXuLy');
+                  setReqOnlyOverdue(false);
+                  setReqOnlyMachineDown(false);
+                } else {
+                  setReqOnlyOverdue(true);
+                  setReqStatusFilter(undefined);
+                  setReqOnlyMachineDown(false);
+                }
+              }}
+            >
               {isOperatorRole ? (
                 <Statistic
                   title="Đang xử lý"
@@ -1948,8 +2114,19 @@ export const MaintenanceView: React.FC = () => {
               )}
             </Card>
           </Col>
-          <Col xs={12} sm={6}>
-            <Card size="small" style={{ borderRadius: 8 }}>
+          <Col xs={12} sm={isOperatorRole ? 6 : 8} style={reqColStyle}>
+            <Card
+              size="small"
+              hoverable={!isOperatorRole}
+              style={getStatCardStyle(isMachineDownActive, '#dc2626', !isOperatorRole)}
+              onClick={() => {
+                if (!isOperatorRole) {
+                  setReqOnlyMachineDown(true);
+                  setReqStatusFilter(undefined);
+                  setReqOnlyOverdue(false);
+                }
+              }}
+            >
               {isOperatorRole ? (
                 <Statistic
                   title="Đã hoàn tất / Từ chối"
@@ -2034,7 +2211,10 @@ export const MaintenanceView: React.FC = () => {
               <Select
                 placeholder="Tất cả trạng thái"
                 value={reqStatusFilter}
-                onChange={(v) => setReqStatusFilter(v)}
+                onChange={(v) => {
+                  setReqStatusFilter(v);
+                  setReqOnlyMachineDown(false);
+                }}
                 allowClear
                 style={{ width: 180 }}
                 options={Object.entries(TrangThaiYeuCauMetaMap).map(([k, v]) => ({
@@ -2048,7 +2228,13 @@ export const MaintenanceView: React.FC = () => {
                     <Switch
                       size="small"
                       checked={reqOnlyOverdue}
-                      onChange={(v) => setReqOnlyOverdue(v)}
+                      onChange={(v) => {
+                        setReqOnlyOverdue(v);
+                        if (v) {
+                          setReqStatusFilter(undefined);
+                          setReqOnlyMachineDown(false);
+                        }
+                      }}
                     />
                     <Text style={{ fontSize: 13, color: '#dc2626', fontWeight: 500 }}>
                       Quá hạn SLA
@@ -2062,6 +2248,16 @@ export const MaintenanceView: React.FC = () => {
                     />
                     <Text style={{ fontSize: 13 }}>Phiếu của tôi</Text>
                   </Space>
+                  {reqOnlyMachineDown && (
+                    <Tag
+                      color="red"
+                      closable
+                      onClose={() => setReqOnlyMachineDown(false)}
+                      style={{ margin: 0 }}
+                    >
+                      Sự cố dừng máy đang xử lý
+                    </Tag>
+                  )}
                 </>
               )}
             </div>
@@ -2316,11 +2512,36 @@ export const MaintenanceView: React.FC = () => {
       },
     ];
 
+    const isPlanTotalActive =
+      !planStatusFilter && !planOnlyDueSoon && !planOnlyOverdue;
+    const isPlanActiveFilter =
+      planStatusFilter === 'DangApDung' && !planOnlyDueSoon && !planOnlyOverdue;
+    const isPlanDueSoonActive = planOnlyDueSoon;
+    const isPlanOverdueActive = planOnlyOverdue;
+
+    const getPlanStatCardStyle = (isActive: boolean): React.CSSProperties => ({
+      borderRadius: 8,
+      cursor: 'pointer',
+      transition: 'all 0.2s ease',
+      border: isActive ? '2px solid #008080' : '1px solid #f0f0f0',
+      boxShadow: isActive ? '0 0 0 2px rgba(0, 128, 128, 0.18)' : undefined,
+      backgroundColor: isActive ? '#f0fdfa' : undefined,
+    });
+
     return (
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
         <Row gutter={[16, 16]}>
           <Col xs={12} sm={6}>
-            <Card size="small" style={{ borderRadius: 8 }}>
+            <Card
+              size="small"
+              hoverable
+              style={getPlanStatCardStyle(isPlanTotalActive)}
+              onClick={() => {
+                setPlanStatusFilter(undefined);
+                setPlanOnlyDueSoon(false);
+                setPlanOnlyOverdue(false);
+              }}
+            >
               <Statistic
                 title="Tổng kế hoạch định kỳ"
                 value={planStats.total}
@@ -2329,7 +2550,16 @@ export const MaintenanceView: React.FC = () => {
             </Card>
           </Col>
           <Col xs={12} sm={6}>
-            <Card size="small" style={{ borderRadius: 8 }}>
+            <Card
+              size="small"
+              hoverable
+              style={getPlanStatCardStyle(isPlanActiveFilter)}
+              onClick={() => {
+                setPlanStatusFilter('DangApDung');
+                setPlanOnlyDueSoon(false);
+                setPlanOnlyOverdue(false);
+              }}
+            >
               <Statistic
                 title="Đang áp dụng"
                 value={planStats.active}
@@ -2338,7 +2568,16 @@ export const MaintenanceView: React.FC = () => {
             </Card>
           </Col>
           <Col xs={12} sm={6}>
-            <Card size="small" style={{ borderRadius: 8 }}>
+            <Card
+              size="small"
+              hoverable
+              style={getPlanStatCardStyle(isPlanDueSoonActive)}
+              onClick={() => {
+                setPlanOnlyDueSoon(true);
+                setPlanStatusFilter(undefined);
+                setPlanOnlyOverdue(false);
+              }}
+            >
               <Statistic
                 title="Sắp đến hạn sinh lệnh"
                 value={planStats.dueSoon}
@@ -2347,7 +2586,16 @@ export const MaintenanceView: React.FC = () => {
             </Card>
           </Col>
           <Col xs={12} sm={6}>
-            <Card size="small" style={{ borderRadius: 8 }}>
+            <Card
+              size="small"
+              hoverable
+              style={getPlanStatCardStyle(isPlanOverdueActive)}
+              onClick={() => {
+                setPlanOnlyOverdue(true);
+                setPlanStatusFilter(undefined);
+                setPlanOnlyDueSoon(false);
+              }}
+            >
               <Statistic
                 title="Cảnh báo kế hoạch quá hạn"
                 value={planStats.overdue}
@@ -2381,7 +2629,7 @@ export const MaintenanceView: React.FC = () => {
               <Space>
                 <ScheduleOutlined style={{ color: '#008080', fontSize: 16 }} />
                 <Text strong style={{ fontSize: 16, color: '#0f294a' }}>
-                  Danh sách Kế hoạch Bảo trì Phòng ngừa Định kỳ ({plans.length})
+                  Danh sách Kế hoạch Bảo trì Phòng ngừa Định kỳ ({filteredPlans.length})
                 </Text>
               </Space>
 
@@ -2435,7 +2683,10 @@ export const MaintenanceView: React.FC = () => {
               <Select
                 placeholder="Trạng thái kế hoạch"
                 value={planStatusFilter}
-                onChange={(v) => setPlanStatusFilter(v)}
+                onChange={(v) => {
+                  setPlanStatusFilter(v);
+                  setPlanOnlyDueSoon(false);
+                }}
                 allowClear
                 style={{ width: 185 }}
                 options={Object.entries(TrangThaiKeHoachMetaMap).map(([k, v]) => ({
@@ -2447,19 +2698,35 @@ export const MaintenanceView: React.FC = () => {
                 <Switch
                   size="small"
                   checked={planOnlyOverdue}
-                  onChange={(v) => setPlanOnlyOverdue(v)}
+                  onChange={(v) => {
+                    setPlanOnlyOverdue(v);
+                    if (v) {
+                      setPlanOnlyDueSoon(false);
+                      setPlanStatusFilter(undefined);
+                    }
+                  }}
                 />
                 <Text style={{ fontSize: 13, color: '#dc2626', fontWeight: 500 }}>
                   Chỉ kế hoạch quá hạn
                 </Text>
               </Space>
+              {planOnlyDueSoon && (
+                <Tag
+                  color="orange"
+                  closable
+                  onClose={() => setPlanOnlyDueSoon(false)}
+                  style={{ margin: 0 }}
+                >
+                  Sắp đến hạn sinh lệnh
+                </Tag>
+              )}
             </div>
           </div>
 
           <Table
             rowKey="keHoachId"
             columns={planColumns}
-            dataSource={plans}
+            dataSource={filteredPlans}
             loading={plansLoading}
             pagination={{ pageSize: 8 }}
             scroll={{ x: 'max-content' }}
@@ -2648,11 +2915,42 @@ export const MaintenanceView: React.FC = () => {
       },
     ];
 
+    const isWoTotalActive =
+      !woStatusFilter && !woStatusGroupFilter && !woOnlyOverdue;
+    const isWoWaitingActive =
+      woStatusGroupFilter === 'waiting' && !woStatusFilter && !woOnlyOverdue;
+    const isWoInProgressActive =
+      woStatusGroupFilter === 'inProgress' && !woStatusFilter && !woOnlyOverdue;
+    const isWoPendingCloseActive =
+      woStatusGroupFilter === 'pendingClose' && !woStatusFilter && !woOnlyOverdue;
+    const isWoClosedActive =
+      woStatusFilter === 'DaDong' && !woStatusGroupFilter && !woOnlyOverdue;
+    const isWoOverdueActive = woOnlyOverdue;
+
+    const getWoStatCardStyle = (isActive: boolean): React.CSSProperties => ({
+      borderRadius: 8,
+      textAlign: 'center',
+      cursor: 'pointer',
+      transition: 'all 0.2s ease',
+      border: isActive ? '2px solid #008080' : '1px solid #f0f0f0',
+      boxShadow: isActive ? '0 0 0 2px rgba(0, 128, 128, 0.18)' : undefined,
+      backgroundColor: isActive ? '#f0fdfa' : undefined,
+    });
+
     return (
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
         <Row gutter={[12, 12]}>
           <Col xs={12} sm={8} md={4}>
-            <Card size="small" style={{ borderRadius: 8, textAlign: 'center' }}>
+            <Card
+              size="small"
+              hoverable
+              style={getWoStatCardStyle(isWoTotalActive)}
+              onClick={() => {
+                setWoStatusFilter(undefined);
+                setWoStatusGroupFilter(undefined);
+                setWoOnlyOverdue(false);
+              }}
+            >
               <Statistic
                 title="Tổng lệnh bảo trì"
                 value={woStats.total}
@@ -2661,7 +2959,16 @@ export const MaintenanceView: React.FC = () => {
             </Card>
           </Col>
           <Col xs={12} sm={8} md={4}>
-            <Card size="small" style={{ borderRadius: 8, textAlign: 'center' }}>
+            <Card
+              size="small"
+              hoverable
+              style={getWoStatCardStyle(isWoWaitingActive)}
+              onClick={() => {
+                setWoStatusGroupFilter('waiting');
+                setWoStatusFilter(undefined);
+                setWoOnlyOverdue(false);
+              }}
+            >
               <Statistic
                 title="Chờ thực hiện"
                 value={woStats.waiting}
@@ -2670,7 +2977,16 @@ export const MaintenanceView: React.FC = () => {
             </Card>
           </Col>
           <Col xs={12} sm={8} md={4}>
-            <Card size="small" style={{ borderRadius: 8, textAlign: 'center' }}>
+            <Card
+              size="small"
+              hoverable
+              style={getWoStatCardStyle(isWoInProgressActive)}
+              onClick={() => {
+                setWoStatusGroupFilter('inProgress');
+                setWoStatusFilter(undefined);
+                setWoOnlyOverdue(false);
+              }}
+            >
               <Statistic
                 title="Đang thực hiện / Dừng"
                 value={woStats.inProgress}
@@ -2679,7 +2995,16 @@ export const MaintenanceView: React.FC = () => {
             </Card>
           </Col>
           <Col xs={12} sm={8} md={4}>
-            <Card size="small" style={{ borderRadius: 8, textAlign: 'center' }}>
+            <Card
+              size="small"
+              hoverable
+              style={getWoStatCardStyle(isWoPendingCloseActive)}
+              onClick={() => {
+                setWoStatusGroupFilter('pendingClose');
+                setWoStatusFilter(undefined);
+                setWoOnlyOverdue(false);
+              }}
+            >
               <Statistic
                 title="Chờ nghiệm thu / Đóng"
                 value={woStats.pendingClose}
@@ -2688,7 +3013,16 @@ export const MaintenanceView: React.FC = () => {
             </Card>
           </Col>
           <Col xs={12} sm={8} md={4}>
-            <Card size="small" style={{ borderRadius: 8, textAlign: 'center' }}>
+            <Card
+              size="small"
+              hoverable
+              style={getWoStatCardStyle(isWoClosedActive)}
+              onClick={() => {
+                setWoStatusFilter('DaDong');
+                setWoStatusGroupFilter(undefined);
+                setWoOnlyOverdue(false);
+              }}
+            >
               <Statistic
                 title="Đã đóng hoàn tất"
                 value={woStats.closed}
@@ -2697,7 +3031,16 @@ export const MaintenanceView: React.FC = () => {
             </Card>
           </Col>
           <Col xs={12} sm={8} md={4}>
-            <Card size="small" style={{ borderRadius: 8, textAlign: 'center' }}>
+            <Card
+              size="small"
+              hoverable
+              style={getWoStatCardStyle(isWoOverdueActive)}
+              onClick={() => {
+                setWoOnlyOverdue(true);
+                setWoStatusFilter(undefined);
+                setWoStatusGroupFilter(undefined);
+              }}
+            >
               <Statistic
                 title="Lệnh trễ hạn"
                 value={woStats.overdue}
@@ -2785,7 +3128,11 @@ export const MaintenanceView: React.FC = () => {
               <Select
                 placeholder="Trạng thái lệnh"
                 value={woStatusFilter}
-                onChange={(v) => setWoStatusFilter(v)}
+                onChange={(v) => {
+                  setWoStatusFilter(v);
+                  setWoStatusGroupFilter(undefined);
+                  setWoOnlyOverdue(false);
+                }}
                 allowClear
                 style={{ width: 175 }}
                 options={Object.entries(TrangThaiLenhMetaMap).map(([k, v]) => ({
@@ -2793,6 +3140,30 @@ export const MaintenanceView: React.FC = () => {
                   label: v.text,
                 }))}
               />
+              {woStatusGroupFilter && (
+                <Tag
+                  color="cyan"
+                  closable
+                  onClose={() => setWoStatusGroupFilter(undefined)}
+                  style={{ margin: 0 }}
+                >
+                  {woStatusGroupFilter === 'waiting'
+                    ? 'Nhóm: Chờ thực hiện'
+                    : woStatusGroupFilter === 'inProgress'
+                      ? 'Nhóm: Đang thực hiện / Dừng'
+                      : 'Nhóm: Chờ nghiệm thu / Đóng'}
+                </Tag>
+              )}
+              {woOnlyOverdue && (
+                <Tag
+                  color="red"
+                  closable
+                  onClose={() => setWoOnlyOverdue(false)}
+                  style={{ margin: 0 }}
+                >
+                  Lệnh trễ hạn
+                </Tag>
+              )}
               <Select
                 placeholder="Thiết bị"
                 value={woDeviceFilter}
@@ -3162,19 +3533,43 @@ export const MaintenanceView: React.FC = () => {
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <Button onClick={() => setEvalModalOpen(false)}>Hủy</Button>
-              <Button
-                type="primary"
-                danger={!evalDecision}
-                htmlType="submit"
-                loading={evalSubmitting}
-                style={
-                  evalDecision
-                    ? { backgroundColor: '#008080', borderColor: '#008080' }
-                    : undefined
-                }
-              >
-                {evalDecision ? 'Xác nhận Phê duyệt' : 'Xác nhận Từ chối'}
-              </Button>
+              {evalDecision ? (
+                <>
+                  <Button
+                    loading={evalSubmitting}
+                    style={{ color: '#008080', borderColor: '#008080' }}
+                    onClick={() =>
+                      evalForm
+                        .validateFields()
+                        .then((vals) => handleEvaluateRequest(vals, false))
+                    }
+                  >
+                    Xác nhận Phê duyệt
+                  </Button>
+                  <Button
+                    type="primary"
+                    icon={<ToolOutlined />}
+                    loading={evalSubmitting}
+                    style={{ backgroundColor: '#008080', borderColor: '#008080' }}
+                    onClick={() =>
+                      evalForm
+                        .validateFields()
+                        .then((vals) => handleEvaluateRequest(vals, true))
+                    }
+                  >
+                    Phê duyệt &amp; Phát lệnh ngay
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  type="primary"
+                  danger
+                  htmlType="submit"
+                  loading={evalSubmitting}
+                >
+                  Xác nhận Từ chối
+                </Button>
+              )}
             </div>
           </Form>
         )}

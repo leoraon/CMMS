@@ -276,6 +276,7 @@ export const CatalogView: React.FC = () => {
   const [ptKeyword, setPtKeyword] = useState<string>('');
   const [ptLoaiFilter, setPtLoaiFilter] = useState<string | undefined>(undefined);
   const [ptOnlyLowStock, setPtOnlyLowStock] = useState<boolean>(false);
+  const [ptOnlySafeStock, setPtOnlySafeStock] = useState<boolean>(false);
 
   const [ptModalOpen, setPtModalOpen] = useState<boolean>(false);
   const [editingPt, setEditingPt] = useState<PhuTungDto | null>(null);
@@ -1105,6 +1106,7 @@ export const CatalogView: React.FC = () => {
     return phuTungs.filter((p) => {
       if (ptLoaiFilter && p.loaiPhuTung !== ptLoaiFilter) return false;
       if (ptOnlyLowStock && !p.isDuoiMucToiThieu) return false;
+      if (ptOnlySafeStock && p.isDuoiMucToiThieu) return false;
       if (!kw) return true;
       return (
         p.phuTungId.toLowerCase().includes(kw) ||
@@ -1113,7 +1115,7 @@ export const CatalogView: React.FC = () => {
         (p.moTa && p.moTa.toLowerCase().includes(kw))
       );
     });
-  }, [phuTungs, ptKeyword, ptLoaiFilter, ptOnlyLowStock]);
+  }, [phuTungs, ptKeyword, ptLoaiFilter, ptOnlyLowStock, ptOnlySafeStock]);
 
   const phuTungStats = useMemo(() => {
     const lowCount = phuTungs.filter((p) => p.isDuoiMucToiThieu).length;
@@ -2617,11 +2619,32 @@ export const CatalogView: React.FC = () => {
         : []),
     ];
 
+    const isPtTotalActive = !ptOnlyLowStock && !ptOnlySafeStock;
+    const isPtSafeActive = ptOnlySafeStock;
+    const isPtLowActive = ptOnlyLowStock;
+
+    const getPtStatCardStyle = (isActive: boolean): React.CSSProperties => ({
+      borderRadius: 8,
+      cursor: 'pointer',
+      transition: 'all 0.2s ease',
+      border: isActive ? '2px solid #008080' : '1px solid #f0f0f0',
+      boxShadow: isActive ? '0 0 0 2px rgba(0, 128, 128, 0.18)' : undefined,
+      backgroundColor: isActive ? '#f0fdfa' : undefined,
+    });
+
     return (
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
         <Row gutter={[16, 16]}>
           <Col xs={24} sm={8}>
-            <Card size="small" style={{ borderRadius: 8 }}>
+            <Card
+              size="small"
+              hoverable
+              style={getPtStatCardStyle(isPtTotalActive)}
+              onClick={() => {
+                setPtOnlyLowStock(false);
+                setPtOnlySafeStock(false);
+              }}
+            >
               <Statistic
                 title="Tổng danh mục vật tư, phụ tùng"
                 value={phuTungStats.total}
@@ -2630,7 +2653,15 @@ export const CatalogView: React.FC = () => {
             </Card>
           </Col>
           <Col xs={12} sm={8}>
-            <Card size="small" style={{ borderRadius: 8 }}>
+            <Card
+              size="small"
+              hoverable
+              style={getPtStatCardStyle(isPtSafeActive)}
+              onClick={() => {
+                setPtOnlySafeStock(true);
+                setPtOnlyLowStock(false);
+              }}
+            >
               <Statistic
                 title="Đảm bảo định mức tồn tối thiểu"
                 value={phuTungStats.safeCount}
@@ -2640,7 +2671,15 @@ export const CatalogView: React.FC = () => {
             </Card>
           </Col>
           <Col xs={12} sm={8}>
-            <Card size="small" style={{ borderRadius: 8 }}>
+            <Card
+              size="small"
+              hoverable
+              style={getPtStatCardStyle(isPtLowActive)}
+              onClick={() => {
+                setPtOnlyLowStock(true);
+                setPtOnlySafeStock(false);
+              }}
+            >
               <Statistic
                 title="Cảnh báo chạm/dưới mức tồn tối thiểu"
                 value={phuTungStats.lowCount}
@@ -2704,10 +2743,23 @@ export const CatalogView: React.FC = () => {
                 <Switch
                   size="small"
                   checked={ptOnlyLowStock}
-                  onChange={(checked) => setPtOnlyLowStock(checked)}
+                  onChange={(checked) => {
+                    setPtOnlyLowStock(checked);
+                    if (checked) setPtOnlySafeStock(false);
+                  }}
                 />
                 <Text style={{ fontSize: 13 }}>Chỉ vật tư chạm mức tối thiểu</Text>
               </Space>
+              {ptOnlySafeStock && (
+                <Tag
+                  color="green"
+                  closable
+                  onClose={() => setPtOnlySafeStock(false)}
+                  style={{ margin: 0 }}
+                >
+                  Đảm bảo định mức tồn tối thiểu
+                </Tag>
+              )}
               <Input
                 placeholder="Tìm mã, tên, quy cách..."
                 prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}

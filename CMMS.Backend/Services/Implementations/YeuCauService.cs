@@ -75,11 +75,28 @@ public class YeuCauService(
             q = q.Where(y => y.TrangThaiYeuCau == CmmsConstants.TrangThaiYeuCau.ChoTiepNhan && y.HanPhanHoi < now);
 
         var raw = await q.ToListAsync();
-        var result = raw
-            .Select(y => MapDto(y, now))
-            .OrderBy(y => y.ThuTuUuTienHienThi)
-            .ThenByDescending(y => y.IsQuaHanPhanHoi)
-            .ThenByDescending(y => y.ThoiDiemGui)
+        static int GetPriorityTier(string trangThaiYeuCau) =>
+            trangThaiYeuCau == CmmsConstants.TrangThaiYeuCau.ChoTiepNhan ||
+            trangThaiYeuCau == CmmsConstants.TrangThaiYeuCau.DaPheDuyet
+                ? 0
+                : trangThaiYeuCau == CmmsConstants.TrangThaiYeuCau.DangXuLy
+                    ? 1
+                    : 2;
+
+        var mapped = raw.Select(y => MapDto(y, now));
+        var isMineFilter = !string.IsNullOrWhiteSpace(nguoiBaoId);
+
+        var result = (isMineFilter
+                ? mapped
+                    .OrderBy(y => GetPriorityTier(y.TrangThaiYeuCau))
+                    .ThenByDescending(y => y.ThoiDiemGui)
+                : mapped
+                    .OrderBy(y => GetPriorityTier(y.TrangThaiYeuCau))
+                    .ThenByDescending(y =>
+                        GetPriorityTier(y.TrangThaiYeuCau) == 0 ? false : y.IsQuaHanPhanHoi)
+                    .ThenBy(y =>
+                        GetPriorityTier(y.TrangThaiYeuCau) == 0 ? 0 : y.ThuTuUuTienHienThi)
+                    .ThenByDescending(y => y.ThoiDiemGui))
             .ToList();
 
         return ApiResponse<List<YeuCauBaoTriDto>>.Ok(result);
