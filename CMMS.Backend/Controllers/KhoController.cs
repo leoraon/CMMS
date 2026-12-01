@@ -106,14 +106,14 @@ public class KhoController(IKhoService svc) : ApiControllerBase
     }
 
     [HttpPost("phieuxuat/du-tru")]
-    [RequirePermission(MaQuyen.STOCK_PROPOSAL_CREATE, MaQuyen.WO_CREATE_DISPATCH)]
+    [RequirePermission(MaQuyen.MATERIAL_DECLARE, MaQuyen.WO_EXECUTE)]
     public async Task<IActionResult> TaoPhieuDuTru([FromBody] TaoPhieuDuTruReq req)
         => FromResult(await svc.TaoPhieuDuTruAsync(req, CurrentNhanVienId));
 
     [HttpPut("phieuxuat/{id}/huy")]
-    [RequirePermission(MaQuyen.STOCK_PROPOSAL_CREATE, MaQuyen.WO_CREATE_DISPATCH)]
+    [RequirePermission(MaQuyen.MATERIAL_DECLARE, MaQuyen.WO_EXECUTE)]
     public async Task<IActionResult> HuyPhieuDuTru(string id)
-        => FromResult(await svc.HuyPhieuDuTruAsync(id));
+        => FromResult(await svc.HuyPhieuDuTruAsync(id, CurrentNhanVienId));
 
     [HttpPut("phieuxuat/{id}/khai-bao")]
     [RequirePermission(MaQuyen.MATERIAL_DECLARE)]

@@ -204,6 +204,9 @@ export const CatalogView: React.FC = () => {
   const [nhanVienLoading, setNhanVienLoading] = useState<boolean>(false);
   const [nvKeyword, setNvKeyword] = useState<string>('');
   const [nvDonViFilter, setNvDonViFilter] = useState<string | undefined>(undefined);
+  const [nvChucDanhFilter, setNvChucDanhFilter] = useState<string | undefined>(
+    undefined
+  );
   const [nvTrangThaiFilter, setNvTrangThaiFilter] = useState<string | undefined>(undefined);
   const [nvOnlyKtv, setNvOnlyKtv] = useState<boolean>(false);
 
@@ -489,31 +492,72 @@ export const CatalogView: React.FC = () => {
     return new Map<string, ChuyenMonKtvDto>(ktvProfiles.map((k) => [k.nhanVienId, k]));
   }, [ktvProfiles]);
 
+  const isMaintenanceKtv = (n: NhanVienCatalogDto): boolean => {
+    if (typeof n.laKyThuatVien === 'boolean') return n.laKyThuatVien;
+    if (n.vaiTroId !== undefined && n.vaiTroId !== null) return n.vaiTroId === 4;
+    if ((ktvSkillMap.get(n.nhanVienId)?.nhomThietBi?.length || 0) > 0) return true;
+    const cv = (n.chucVu || '').trim().toLowerCase();
+    return (
+      cv.startsWith('ktv ') ||
+      cv === 'ktv' ||
+      cv.includes('kỹ thuật viên bảo trì')
+    );
+  };
+
+  const getChucDanhCategory = (n: NhanVienCatalogDto): string => {
+    if (isMaintenanceKtv(n)) return 'KTV_BAOTRI';
+    const cv = (n.chucVu || '').trim().toLowerCase();
+    if (cv.includes('trưởng bp') || cv.includes('trưởng bộ phận')) return 'TRUONG_BP';
+    if (cv.includes('thủ kho') || cv.includes('kho')) return 'THU_KHO';
+    if (cv.includes('giám đốc') || cv.includes('quản lý nhà máy')) return 'GIAM_DOC';
+    if (cv.includes('quản trị') || cv.includes('admin') || cv.includes('it'))
+      return 'QUAN_TRI_IT';
+    if (
+      cv.includes('vận hành') ||
+      cv.includes('công nhân') ||
+      cv.includes('tổ trưởng')
+    )
+      return 'VAN_HANH';
+    return 'KHAC';
+  };
+
   const filteredNhanViens = useMemo(() => {
-    const kw = nvKeyword.trim().toLowerCase();
+    const norm = (s?: string | null) =>
+      (s || '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd');
+    const tokens = norm(nvKeyword).split(/\s+/).filter(Boolean);
+
     return nhanViens.filter((n) => {
       if (nvDonViFilter && n.donViId !== nvDonViFilter) return false;
       if (nvTrangThaiFilter && n.trangThai !== nvTrangThaiFilter) return false;
-      if (nvOnlyKtv) {
-        const hasSkills = (ktvSkillMap.get(n.nhanVienId)?.nhomThietBi?.length || 0) > 0;
-        const isTech =
-          Boolean(n.chuyenNganh) ||
-          Boolean(n.bacTho) ||
-          hasSkills ||
-          n.chucVu.toLowerCase().includes('ktv') ||
-          n.chucVu.toLowerCase().includes('kỹ thuật');
-        if (!isTech) return false;
-      }
-      if (!kw) return true;
-      return (
-        n.nhanVienId.toLowerCase().includes(kw) ||
-        n.hoTen.toLowerCase().includes(kw) ||
-        n.email.toLowerCase().includes(kw) ||
-        n.soDienThoai.toLowerCase().includes(kw) ||
-        n.chucVu.toLowerCase().includes(kw)
-      );
+      if (nvOnlyKtv && !isMaintenanceKtv(n)) return false;
+      if (nvChucDanhFilter && getChucDanhCategory(n) !== nvChucDanhFilter)
+        return false;
+      if (tokens.length === 0) return true;
+      const fields = [
+        n.nhanVienId,
+        n.hoTen,
+        n.email,
+        n.soDienThoai,
+        n.chucVu,
+        n.chuyenNganh,
+        n.tenDonVi,
+      ].map(norm);
+      return tokens.every((tk) => fields.some((f) => f.includes(tk)));
     });
-  }, [nhanViens, nvKeyword, nvDonViFilter, nvTrangThaiFilter, nvOnlyKtv, ktvSkillMap]);
+  }, [
+    nhanViens,
+    nvKeyword,
+    nvDonViFilter,
+    nvChucDanhFilter,
+    nvTrangThaiFilter,
+    nvOnlyKtv,
+    ktvSkillMap,
+  ]);
 
   const nhanSuStats = useMemo(() => {
     return {
@@ -521,11 +565,7 @@ export const CatalogView: React.FC = () => {
       active: nhanViens.filter((n) => n.trangThai === 'DangLamViec').length,
       resigned: nhanViens.filter((n) => n.trangThai === 'DaNghiViec').length,
       ktvCount: nhanViens.filter(
-        (n) =>
-          n.trangThai === 'DangLamViec' &&
-          (Boolean(n.chuyenNganh) ||
-            Boolean(n.bacTho) ||
-            (ktvSkillMap.get(n.nhanVienId)?.nhomThietBi?.length || 0) > 0)
+        (n) => n.trangThai === 'DangLamViec' && isMaintenanceKtv(n)
       ).length,
     };
   }, [nhanViens, ktvSkillMap]);
@@ -1760,17 +1800,42 @@ export const CatalogView: React.FC = () => {
                 <Switch
                   size="small"
                   checked={nvOnlyKtv}
-                  onChange={(checked) => setNvOnlyKtv(checked)}
+                  onChange={(checked) => {
+                    setNvOnlyKtv(checked);
+                    if (checked) {
+                      setNvChucDanhFilter('KTV_BAOTRI');
+                    } else if (nvChucDanhFilter === 'KTV_BAOTRI') {
+                      setNvChucDanhFilter(undefined);
+                    }
+                  }}
                 />
                 <Text style={{ fontSize: 13 }}>Chỉ Kỹ thuật viên</Text>
               </Space>
               <Input
-                placeholder="Tìm mã NV, họ tên, SĐT, email..."
+                placeholder="Tìm mã NV, họ tên, chức danh, SĐT, email..."
                 prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
                 value={nvKeyword}
                 onChange={(e) => setNvKeyword(e.target.value)}
                 allowClear
                 style={{ width: 230 }}
+              />
+              <Select
+                placeholder="Tất cả chức danh"
+                value={nvChucDanhFilter}
+                onChange={(val) => {
+                  setNvChucDanhFilter(val);
+                  setNvOnlyKtv(val === 'KTV_BAOTRI');
+                }}
+                allowClear
+                style={{ width: 210 }}
+                options={[
+                  { value: 'KTV_BAOTRI', label: 'Kỹ thuật viên bảo trì' },
+                  { value: 'VAN_HANH', label: 'Vận hành thiết bị / Phân xưởng' },
+                  { value: 'TRUONG_BP', label: 'Trưởng bộ phận bảo trì' },
+                  { value: 'THU_KHO', label: 'Thủ kho phụ tùng vật tư' },
+                  { value: 'GIAM_DOC', label: 'Ban Giám đốc / Quản lý' },
+                  { value: 'QUAN_TRI_IT', label: 'Quản trị hệ thống IT' },
+                ]}
               />
               <Select
                 placeholder="Tất cả đơn vị"
@@ -1794,7 +1859,17 @@ export const CatalogView: React.FC = () => {
                   { value: 'DaNghiViec', label: 'Đã nghỉ việc' },
                 ]}
               />
-              <Button icon={<ReloadOutlined />} onClick={loadNhanSuData}>
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={() => {
+                  setNvKeyword('');
+                  setNvDonViFilter(undefined);
+                  setNvChucDanhFilter(undefined);
+                  setNvTrangThaiFilter(undefined);
+                  setNvOnlyKtv(false);
+                  loadNhanSuData();
+                }}
+              >
                 Làm mới
               </Button>
             </div>

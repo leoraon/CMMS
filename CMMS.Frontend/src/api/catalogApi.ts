@@ -86,8 +86,14 @@ export const catalogApi = {
     return res.data;
   },
 
-  async getHoSoKtv(): Promise<ApiResponse<ChuyenMonKtvDto[]>> {
-    const res = await client.get<ApiResponse<ChuyenMonKtvDto[]>>('/api/lenh/ho-so-ktv');
+  async getHoSoKtv(params?: {
+    thietBiId?: string;
+    tuGio?: string;
+    denGio?: string;
+  }): Promise<ApiResponse<ChuyenMonKtvDto[]>> {
+    const res = await client.get<ApiResponse<ChuyenMonKtvDto[]>>('/api/lenh/ho-so-ktv', {
+      params,
+    });
     return res.data;
   },
 

@@ -308,6 +308,7 @@ export interface ChiTietPhieuXuatDto {
 export interface PhieuDuTruXuatDto {
   phieuXuatId: string;
   lenhBaoTriId: string;
+  trangThaiLenh?: string | null;
   thietBiId?: string | null;
   tenThietBi?: string | null;
   noiDungCongViec?: string | null;
@@ -378,6 +379,7 @@ export interface LenhBaoTriDto {
 export interface LenhBaoTriDetailDto extends LenhBaoTriDto {
   maLoiSoBoId?: string | null;
   tenLoaiSuCoSoBo?: string | null;
+  thoiDiemBaoHong?: string | null;
   phanCong: PhanCongKtvDto[];
   ketQuaChecklist: KetQuaChecklistDto[];
   baoCaoSuCo?: BaoCaoSuCoDto | null;
@@ -399,7 +401,7 @@ export interface DoiLichLenhReq {
 export interface KetThucLenhReq {
   thoiDiemThucTeBatDau?: string | null;
   thoiDiemThucTeKetThuc?: string | null;
-  gioCongKtv: {
+  gioCongKtv?: {
     phanCongId: number;
     soGioCongThucTe: number;
   }[];

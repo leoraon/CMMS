@@ -4,7 +4,6 @@ import {
   Row,
   Col,
   Statistic,
-  AutoComplete,
   Input,
   Select,
   Button,
@@ -23,14 +22,10 @@ import {
   ReloadOutlined,
   FilePdfOutlined,
   EyeOutlined,
-  CheckCircleOutlined,
-  SyncOutlined,
-  CloseCircleOutlined,
-  PauseCircleOutlined,
-  StopOutlined,
   ShopOutlined,
   ApartmentOutlined,
   InfoCircleOutlined,
+  ToolOutlined,
 } from '@ant-design/icons';
 import { publicApi } from '../../api/publicApi';
 import {
@@ -39,12 +34,46 @@ import {
   PublicThietBiDetailDto,
   PublicThietBiItemDto,
 } from '../../types/public';
-import { getLoaiDonViLabel, getStatusMeta } from '../../types/common';
+import { getLoaiDonViLabel } from '../../types/common';
 import { useAuthStore } from '../../store/authStore';
 import { AuthImage } from '../../components/AuthImage';
 import { PdfViewerModal } from '../../components/PdfViewerModal';
 
 const { Title, Text, Paragraph } = Typography;
+
+function normalizeVietnameseText(str?: string | null): string {
+  if (!str) return '';
+  return str
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd');
+}
+
+function matchesEquipmentKeyword(
+  keyword: string,
+  tb: PublicThietBiItemDto
+): boolean {
+  const normKw = normalizeVietnameseText(keyword);
+  if (!normKw) return true;
+  const tokens = normKw.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return true;
+
+  const fields = [
+    tb.thietBiId,
+    tb.tenThietBi,
+    tb.model,
+    tb.serial,
+    tb.nhaSanXuat,
+    tb.tenNhomThietBi,
+    tb.tenViTriLapDat,
+    tb.tenBoPhanQuanLy,
+    tb.tenThietBiCha,
+  ].map(normalizeVietnameseText);
+
+  return tokens.every((tk) => fields.some((f) => f.includes(tk)));
+}
 
 function normalizeEquipmentTree(list: PublicThietBiItemDto[]): PublicThietBiItemDto[] {
   return list.map((item) => ({
@@ -70,11 +99,10 @@ export const PublicPortalView: React.FC = () => {
   const [allEquipmentCatalog, setAllEquipmentCatalog] = useState<PublicThietBiItemDto[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
 
-  // Bộ lọc tìm kiếm
+  // Bộ lọc tìm kiếm (chỉ lọc theo từ khóa, phân xưởng/vị trí, nhóm thiết bị)
   const [keyword, setKeyword] = useState<string>('');
   const [viTriId, setViTriId] = useState<string | undefined>(undefined);
   const [nhomId, setNhomId] = useState<string | undefined>(undefined);
-  const [trangThai, setTrangThai] = useState<string | undefined>(undefined);
 
   // Modal chi tiết thiết bị & Modal PDF
   const [selectedDetail, setSelectedDetail] = useState<PublicThietBiDetailDto | null>(null);
@@ -109,25 +137,20 @@ export const PublicPortalView: React.FC = () => {
     overrideFilters?: {
       viTriId?: string;
       nhomId?: string;
-      trangThai?: string;
     }
   ) => {
     setLoading(true);
     const activeKeyword = (overrideKeyword !== undefined ? overrideKeyword : keyword).trim();
     const activeViTri = overrideFilters ? overrideFilters.viTriId : viTriId;
     const activeNhom = overrideFilters ? overrideFilters.nhomId : nhomId;
-    const activeTrangThai = overrideFilters ? overrideFilters.trangThai : trangThai;
 
-    // Mặc định hiển thị thiết bị chính kèm nút (+) mở rộng cụm bộ phận con;
-    // Khi người dùng tìm kiếm hoặc chọn bộ lọc thì hiển thị toàn bộ thiết bị/cụm máy khớp điều kiện.
-    const hasFilter = Boolean(activeKeyword || activeViTri || activeNhom || activeTrangThai);
+    const hasFilter = Boolean(activeKeyword || activeViTri || activeNhom);
 
     try {
       const res = await publicApi.searchThietBi({
         keyword: activeKeyword || undefined,
         viTriId: activeViTri || undefined,
         nhomId: activeNhom || undefined,
-        trangThai: activeTrangThai || undefined,
         tree: !hasFilter,
       });
       if (res.success && res.data) {
@@ -148,55 +171,64 @@ export const PublicPortalView: React.FC = () => {
 
   useEffect(() => {
     loadThietBi();
-  }, [viTriId, nhomId, trangThai]);
+  }, [viTriId, nhomId]);
 
-  // Danh sách gợi ý tự động khi nhập từ khóa (mã máy, tên máy, model, serial)
-  const autoCompleteOptions = useMemo(() => {
-    const q = keyword.trim().toLowerCase();
-    const matched = allEquipmentCatalog.filter((tb) => {
-      if (!q) return true;
-      return (
-        tb.thietBiId.toLowerCase().includes(q) ||
-        tb.tenThietBi.toLowerCase().includes(q) ||
-        (tb.model && tb.model.toLowerCase().includes(q)) ||
-        (tb.serial && tb.serial.toLowerCase().includes(q)) ||
-        (tb.nhaSanXuat && tb.nhaSanXuat.toLowerCase().includes(q))
-      );
+  // Lọc trực tiếp tức thời khi người dùng gõ tên máy, mã máy, model, serial, nhà sản xuất
+  const displayedItems = useMemo(() => {
+    const trimmed = keyword.trim();
+    if (!trimmed) {
+      return items;
+    }
+
+    const baseSource =
+      allEquipmentCatalog.length > 0 && !viTriId && !nhomId
+        ? allEquipmentCatalog
+        : items;
+
+    const flatPool: PublicThietBiItemDto[] = [];
+    const collectNodes = (list: PublicThietBiItemDto[]) => {
+      list.forEach((node) => {
+        flatPool.push(node);
+        if (node.cumCon && node.cumCon.length > 0) {
+          collectNodes(node.cumCon);
+        }
+      });
+    };
+    collectNodes(baseSource);
+
+    const uniqueMap = new Map<string, PublicThietBiItemDto>();
+    flatPool.forEach((tb) => {
+      if (!uniqueMap.has(tb.thietBiId)) {
+        uniqueMap.set(tb.thietBiId, { ...tb, cumCon: undefined });
+      }
     });
 
-    return matched.slice(0, 10).map((tb) => {
-      const statusMeta = getStatusMeta(tb.trangThaiVanHanh);
-      return {
-        value: tb.thietBiId,
-        label: (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '4px 0',
-              gap: 8,
-            }}
-          >
-            <div style={{ overflow: 'hidden' }}>
-              <div>
-                <Text strong style={{ color: '#008080' }}>
-                  {tb.thietBiId}
-                </Text>{' '}
-                — <Text strong>{tb.tenThietBi}</Text>
-              </div>
-              <div style={{ fontSize: 12, color: '#64748b' }}>
-                Model: {tb.model || '—'} | Vị trí: {tb.tenViTriLapDat || '—'}
-              </div>
-            </div>
-            <Tag color={statusMeta.color} style={{ margin: 0, flexShrink: 0 }}>
-              {statusMeta.text}
-            </Tag>
-          </div>
-        ),
-      };
+    const selectedDonVi = viTriId
+      ? filters?.donVis.find((d) => d.donViId === viTriId)
+      : undefined;
+    const childDonViIds = new Set(
+      viTriId
+        ? (filters?.donVis || [])
+            .filter((d) => d.donViId === viTriId || d.donViChaId === viTriId)
+            .map((d) => d.donViId)
+        : []
+    );
+
+    return Array.from(uniqueMap.values()).filter((tb) => {
+      if (
+        viTriId &&
+        tb.viTriLapDatId !== viTriId &&
+        !childDonViIds.has(tb.viTriLapDatId) &&
+        (!selectedDonVi || tb.tenViTriLapDat !== selectedDonVi.tenDonVi)
+      ) {
+        return false;
+      }
+      if (nhomId && tb.nhomThietBiId !== nhomId) {
+        return false;
+      }
+      return matchesEquipmentKeyword(trimmed, tb);
     });
-  }, [keyword, allEquipmentCatalog]);
+  }, [keyword, items, allEquipmentCatalog, viTriId, nhomId, filters]);
 
   const handleOpenDetail = async (id: string) => {
     setDetailLoading(true);
@@ -224,8 +256,7 @@ export const PublicPortalView: React.FC = () => {
     setKeyword('');
     setViTriId(undefined);
     setNhomId(undefined);
-    setTrangThai(undefined);
-    loadThietBi('', { viTriId: undefined, nhomId: undefined, trangThai: undefined });
+    loadThietBi('', { viTriId: undefined, nhomId: undefined });
   };
 
   const columns = [
@@ -233,7 +264,7 @@ export const PublicPortalView: React.FC = () => {
       title: 'Mã máy',
       dataIndex: 'thietBiId',
       key: 'thietBiId',
-      width: 160,
+      width: 170,
       render: (id: string, record: PublicThietBiItemDto) => (
         <Space direction="vertical" size={0}>
           <Text strong style={{ color: '#008080' }}>
@@ -248,7 +279,7 @@ export const PublicPortalView: React.FC = () => {
       ),
     },
     {
-      title: 'Tên thiết bị',
+      title: 'Tên thiết bị & Model',
       dataIndex: 'tenThietBi',
       key: 'tenThietBi',
       render: (name: string, record: PublicThietBiItemDto) => (
@@ -264,29 +295,19 @@ export const PublicPortalView: React.FC = () => {
       title: 'Phân xưởng / Vị trí',
       dataIndex: 'tenViTriLapDat',
       key: 'tenViTriLapDat',
-      width: 180,
+      width: 210,
       render: (loc: string) => loc || '—',
     },
     {
       title: 'Nhóm thiết bị',
       dataIndex: 'tenNhomThietBi',
       key: 'tenNhomThietBi',
-      width: 160,
-    },
-    {
-      title: 'Trạng thái vận hành',
-      dataIndex: 'trangThaiVanHanh',
-      key: 'trangThaiVanHanh',
-      width: 160,
-      render: (status: string) => {
-        const meta = getStatusMeta(status);
-        return <Tag color={meta.color}>{meta.text}</Tag>;
-      },
+      width: 200,
     },
     {
       title: 'Tài liệu / Ảnh',
       key: 'media',
-      width: 130,
+      width: 140,
       align: 'center' as const,
       render: (_: any, record: PublicThietBiItemDto) => (
         <Space size={6}>
@@ -323,7 +344,7 @@ export const PublicPortalView: React.FC = () => {
     {
       title: 'Thao tác',
       key: 'action',
-      width: 110,
+      width: 120,
       align: 'center' as const,
       render: (_: any, record: PublicThietBiItemDto) => (
         <Button
@@ -355,15 +376,18 @@ export const PublicPortalView: React.FC = () => {
         <Row gutter={[24, 16]} align="middle">
           <Col xs={24} md={16}>
             <Title level={2} style={{ color: '#fff', margin: 0, fontWeight: 700 }}>
-              Hệ thống thiết bị nhà máy
+              Danh mục & Hồ sơ kỹ thuật thiết bị nhà máy
             </Title>
             <Paragraph style={{ color: '#cbd5e1', fontSize: 14, margin: '8px 0 0 0' }}>
-              Cung cấp thông tin trực tuyến tình trạng hoạt động của toàn bộ dây chuyền sản xuất, hồ sơ kỹ thuật, thông số an toàn và cẩm nang hướng dẫn vận hành thiết bị trong nhà máy.
+              Tra cứu thông tin chung về máy móc, cấu trúc thiết bị – cụm chi tiết, thông số kỹ thuật tiêu chuẩn, lưu ý an toàn lao động và tài liệu hướng dẫn vận hành (PDF).
             </Paragraph>
           </Col>
           <Col xs={24} md={8} style={{ textAlign: 'right' }}>
             <Space wrap>
               <Tag color="cyan" style={{ fontSize: 13, padding: '4px 10px', borderRadius: 6 }}>
+                <ToolOutlined /> {overview?.tongSoThietBi || allEquipmentCatalog.length || 0} Thiết bị
+              </Tag>
+              <Tag color="blue" style={{ fontSize: 13, padding: '4px 10px', borderRadius: 6 }}>
                 <ShopOutlined /> {overview?.soPhanXuong || 0} Phân xưởng
               </Tag>
               <Tag color="geekblue" style={{ fontSize: 13, padding: '4px 10px', borderRadius: 6 }}>
@@ -374,9 +398,9 @@ export const PublicPortalView: React.FC = () => {
         </Row>
       </Card>
 
-      {/* Khối KPI Tổng quan máy móc */}
+      {/* Khối Thống kê Thông tin chung thiết bị (Không hiển thị trạng thái vận hành) */}
       <Row gutter={[16, 16]}>
-        <Col xs={12} sm={8} md={4}>
+        <Col xs={24} sm={8}>
           <Card
             bordered={false}
             style={{
@@ -386,13 +410,14 @@ export const PublicPortalView: React.FC = () => {
             }}
           >
             <Statistic
-              title="Tổng thiết bị"
-              value={overview?.tongSoThietBi || 0}
+              title="Tổng thiết bị & cụm máy"
+              value={overview?.tongSoThietBi || allEquipmentCatalog.length || 0}
               valueStyle={{ color: '#0f294a', fontWeight: 700 }}
+              prefix={<ToolOutlined />}
             />
           </Card>
         </Col>
-        <Col xs={12} sm={8} md={4}>
+        <Col xs={12} sm={8}>
           <Card
             bordered={false}
             style={{
@@ -402,14 +427,14 @@ export const PublicPortalView: React.FC = () => {
             }}
           >
             <Statistic
-              title="Đang hoạt động"
-              value={overview?.dangHoatDong || 0}
-              valueStyle={{ color: '#52c41a', fontWeight: 700 }}
-              prefix={<CheckCircleOutlined />}
+              title="Phân xưởng sản xuất"
+              value={overview?.soPhanXuong || 0}
+              valueStyle={{ color: '#008080', fontWeight: 700 }}
+              prefix={<ShopOutlined />}
             />
           </Card>
         </Col>
-        <Col xs={12} sm={8} md={4}>
+        <Col xs={12} sm={8}>
           <Card
             bordered={false}
             style={{
@@ -419,61 +444,10 @@ export const PublicPortalView: React.FC = () => {
             }}
           >
             <Statistic
-              title="Đang bảo trì"
-              value={overview?.dangBaoTri || 0}
-              valueStyle={{ color: '#fa8c16', fontWeight: 700 }}
-              prefix={<SyncOutlined spin />}
-            />
-          </Card>
-        </Col>
-        <Col xs={12} sm={8} md={4}>
-          <Card
-            bordered={false}
-            style={{
-              borderRadius: 10,
-              textAlign: 'center',
-              boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
-            }}
-          >
-            <Statistic
-              title="Dừng do sự cố"
-              value={overview?.dungDoSuCo || 0}
-              valueStyle={{ color: '#f5222d', fontWeight: 700 }}
-              prefix={<CloseCircleOutlined />}
-            />
-          </Card>
-        </Col>
-        <Col xs={12} sm={8} md={4}>
-          <Card
-            bordered={false}
-            style={{
-              borderRadius: 10,
-              textAlign: 'center',
-              boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
-            }}
-          >
-            <Statistic
-              title="Dự phòng"
-              value={overview?.duPhong || 0}
-              valueStyle={{ color: '#1890ff', fontWeight: 700 }}
-              prefix={<PauseCircleOutlined />}
-            />
-          </Card>
-        </Col>
-        <Col xs={12} sm={8} md={4}>
-          <Card
-            bordered={false}
-            style={{
-              borderRadius: 10,
-              textAlign: 'center',
-              boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
-            }}
-          >
-            <Statistic
-              title="Ngừng sử dụng"
-              value={overview?.ngungSuDung || 0}
-              valueStyle={{ color: '#8c8c8c', fontWeight: 700 }}
-              prefix={<StopOutlined />}
+              title="Nhóm chủng loại thiết bị"
+              value={overview?.soNhomThietBi || 0}
+              valueStyle={{ color: '#1d4ed8', fontWeight: 700 }}
+              prefix={<ApartmentOutlined />}
             />
           </Card>
         </Col>
@@ -484,7 +458,7 @@ export const PublicPortalView: React.FC = () => {
         title={
           <Space>
             <SearchOutlined />
-            <span>Bộ lọc tra cứu máy</span>
+            <span>Bộ lọc tra cứu thông tin thiết bị</span>
           </Space>
         }
         style={{ borderRadius: 10 }}
@@ -496,33 +470,24 @@ export const PublicPortalView: React.FC = () => {
         }
       >
         <Row gutter={[12, 12]} align="middle">
-          <Col xs={24} sm={24} md={8} lg={8}>
-            <AutoComplete
-              style={{ width: '100%', display: 'block' }}
+          <Col xs={24} sm={24} md={10} lg={10}>
+            <Input
+              size="middle"
               value={keyword}
-              options={autoCompleteOptions}
-              onChange={(val) => {
+              placeholder="Gõ mã máy, tên máy, model, serial, nhà sản xuất để tìm nhanh..."
+              onChange={(e) => {
+                const val = e.target.value;
                 setKeyword(val);
-                if (!val) {
+                if (!val.trim()) {
                   loadThietBi('');
                 }
               }}
-              onSelect={(val) => {
-                setKeyword(val);
-                loadThietBi(val);
-              }}
-              popupMatchSelectWidth={440}
-            >
-              <Input
-                size="middle"
-                placeholder="Gõ mã máy, tên máy, model để tìm nhanh..."
-                onPressEnter={() => loadThietBi()}
-                prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
-                allowClear
-              />
-            </AutoComplete>
+              onPressEnter={() => loadThietBi(keyword)}
+              prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
+              allowClear
+            />
           </Col>
-          <Col xs={24} sm={12} md={5} lg={5}>
+          <Col xs={24} sm={12} md={6} lg={6}>
             <Select
               size="middle"
               style={{ width: '100%' }}
@@ -536,7 +501,7 @@ export const PublicPortalView: React.FC = () => {
               }))}
             />
           </Col>
-          <Col xs={24} sm={12} md={5} lg={5}>
+          <Col xs={24} sm={12} md={6} lg={6}>
             <Select
               size="middle"
               style={{ width: '100%' }}
@@ -550,42 +515,12 @@ export const PublicPortalView: React.FC = () => {
               }))}
             />
           </Col>
-          <Col xs={24} sm={12} md={4} lg={4}>
-            <Select
-              size="middle"
-              style={{ width: '100%' }}
-              placeholder="-- Trạng thái --"
-              value={trangThai}
-              onChange={(v) => setTrangThai(v)}
-              allowClear
-              options={filters?.trangThais.map((s) => {
-                const meta = getStatusMeta(s);
-                return {
-                  label: (
-                    <Space size={6}>
-                      <span
-                        style={{
-                          display: 'inline-block',
-                          width: 8,
-                          height: 8,
-                          borderRadius: '50%',
-                          backgroundColor: meta.color,
-                        }}
-                      />
-                      <span>{meta.text}</span>
-                    </Space>
-                  ),
-                  value: s,
-                };
-              })}
-            />
-          </Col>
-          <Col xs={24} sm={12} md={2} lg={2}>
+          <Col xs={24} sm={24} md={2} lg={2}>
             <Button
               size="middle"
               type="primary"
               icon={<SearchOutlined />}
-              onClick={() => loadThietBi()}
+              onClick={() => loadThietBi(keyword)}
               block
               style={{ backgroundColor: '#008080', borderColor: '#008080' }}
             >
@@ -600,12 +535,12 @@ export const PublicPortalView: React.FC = () => {
         <Table
           rowKey="thietBiId"
           columns={columns}
-          dataSource={items}
+          dataSource={displayedItems}
           loading={loading}
           pagination={{ pageSize: 12, showSizeChanger: true }}
           childrenColumnName="cumCon"
           defaultExpandAllRows={false}
-          scroll={{ x: 960 }}
+          scroll={{ x: 860 }}
         />
       </Card>
 
@@ -688,16 +623,8 @@ export const PublicPortalView: React.FC = () => {
                           <Descriptions.Item label="Đưa vào sử dụng">
                             {selectedDetail.thongTinChung.ngayDuaVaoSuDung || '—'}
                           </Descriptions.Item>
-                          <Descriptions.Item label="Chu kỳ bảo dưỡng">
+                          <Descriptions.Item label="Chu kỳ bảo dưỡng khuyến nghị" span={2}>
                             {selectedDetail.thongTinChung.chuKyBaoTriKhuyenNghiNgay} ngày
-                          </Descriptions.Item>
-                          <Descriptions.Item label="Trạng thái">
-                            {(() => {
-                              const meta = getStatusMeta(
-                                selectedDetail.thongTinChung.trangThaiVanHanh
-                              );
-                              return <Tag color={meta.color}>{meta.text}</Tag>;
-                            })()}
                           </Descriptions.Item>
                         </Descriptions>
                       </Col>
@@ -774,18 +701,10 @@ export const PublicPortalView: React.FC = () => {
                     pagination={false}
                     size="small"
                     columns={[
-                      { title: 'Mã cụm', dataIndex: 'thietBiId', key: 'thietBiId', width: 120 },
+                      { title: 'Mã cụm', dataIndex: 'thietBiId', key: 'thietBiId', width: 130 },
                       { title: 'Tên cụm bộ phận', dataIndex: 'tenThietBi', key: 'tenThietBi' },
+                      { title: 'Model', dataIndex: 'model', key: 'model', width: 160 },
                       { title: 'Nhóm thiết bị', dataIndex: 'tenNhomThietBi', key: 'tenNhomThietBi' },
-                      {
-                        title: 'Trạng thái',
-                        dataIndex: 'trangThaiVanHanh',
-                        key: 'trangThaiVanHanh',
-                        render: (st: string) => {
-                          const meta = getStatusMeta(st);
-                          return <Tag color={meta.color}>{meta.text}</Tag>;
-                        },
-                      },
                     ]}
                   />
                 ),

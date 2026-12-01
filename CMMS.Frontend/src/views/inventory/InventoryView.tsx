@@ -1093,25 +1093,34 @@ export const InventoryView: React.FC = () => {
               </>
             )}
 
-            {st === 'DaKhaiBaoThucDung' && canConfirmIssue && (
-              <Popconfirm
-                title="Xác nhận xuất dùng và trừ tồn kho vật lý?"
-                description="Hệ thống sẽ trừ tồn kho hiện có đúng bằng Số lượng thực dùng, giải phóng giữ chỗ dự trù và khóa sổ phiếu xuất."
-                onConfirm={() => handleConfirmIssueStock(record)}
-                okText="Xác nhận trừ kho"
-                cancelText="Hủy"
-              >
-                <Button
-                  type="primary"
-                  size="small"
-                  icon={<FileDoneOutlined />}
-                  loading={processingIssueId === record.phieuXuatId}
-                  style={{ backgroundColor: '#008080', borderColor: '#008080' }}
+            {st === 'DaKhaiBaoThucDung' &&
+              canConfirmIssue &&
+              (!record.trangThaiLenh ||
+              ['DaHoanThanh', 'DaNghiemThu'].includes(record.trangThaiLenh) ? (
+                <Popconfirm
+                  title="Xác nhận xuất dùng và trừ tồn kho vật lý?"
+                  description="Hệ thống sẽ trừ tồn kho hiện có đúng bằng Số lượng thực dùng, giải phóng giữ chỗ dự trù và khóa sổ phiếu xuất."
+                  onConfirm={() => handleConfirmIssueStock(record)}
+                  okText="Xác nhận trừ kho"
+                  cancelText="Hủy"
                 >
-                  Xác nhận xuất kho
-                </Button>
-              </Popconfirm>
-            )}
+                  <Button
+                    type="primary"
+                    size="small"
+                    icon={<FileDoneOutlined />}
+                    loading={processingIssueId === record.phieuXuatId}
+                    style={{ backgroundColor: '#008080', borderColor: '#008080' }}
+                  >
+                    Xác nhận xuất kho
+                  </Button>
+                </Popconfirm>
+              ) : (
+                <Tooltip title="Trưởng BP chỉ xác nhận xuất kho sau khi có thông tin kết thúc công việc từ KTV.">
+                  <Tag color="gold" style={{ margin: 0 }}>
+                    Chờ KTV hoàn thành lệnh
+                  </Tag>
+                </Tooltip>
+              ))}
           </Space>
         );
       },
@@ -2116,9 +2125,9 @@ export const InventoryView: React.FC = () => {
                 Đóng
               </Button>
 
-              {(selectedIssueVoucher.trangThaiPhieu === 'DangDuTru' ||
-                selectedIssueVoucher.trangThaiPhieu === 'DaKhaiBaoThucDung') &&
-                canConfirmIssue && (
+              {selectedIssueVoucher.trangThaiPhieu === 'DangDuTru' &&
+                canDeclareUsage &&
+                assignedWoIdSet.has(selectedIssueVoucher.lenhBaoTriId) && (
                   <Popconfirm
                     title="Hủy phiếu dự trù này và giải phóng số lượng đang giữ chỗ?"
                     onConfirm={() =>
@@ -2180,7 +2189,11 @@ export const InventoryView: React.FC = () => {
                 )}
 
               {selectedIssueVoucher.trangThaiPhieu === 'DaKhaiBaoThucDung' &&
-                canConfirmIssue && (
+                canConfirmIssue &&
+                (!selectedIssueVoucher.trangThaiLenh ||
+                ['DaHoanThanh', 'DaNghiemThu'].includes(
+                  selectedIssueVoucher.trangThaiLenh
+                ) ? (
                   <Popconfirm
                     title="Xác nhận xuất dùng và trừ tồn kho vật lý?"
                     description="Trừ tồn vật lý theo Số lượng thực dùng, giải phóng giữ chỗ dự trù và khóa sổ phiếu xuất."
@@ -2204,7 +2217,11 @@ export const InventoryView: React.FC = () => {
                       Trưởng BP xác nhận xuất dùng & trừ tồn
                     </Button>
                   </Popconfirm>
-                )}
+                ) : (
+                  <Tag color="gold">
+                    Chờ KTV hoàn thành công việc trên lệnh để xác nhận xuất kho
+                  </Tag>
+                ))}
             </Space>
           ) : null
         }

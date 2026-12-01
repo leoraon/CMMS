@@ -67,10 +67,10 @@ public class PreventiveAndWorkOrderTests
         })).Success);
         Assert.Empty((await khSvc.GetAllAsync(null, null, chiQuaHan: true)).Data!);
 
-        // 4. Ràng buộc Ca 3 qua đêm: 04:00-10:00 bị CHẶN, 22:30-05:30 hôm sau ĐƯỢC PHÉP; chặn gán trùng KTV trên cùng lệnh
+        // 4. Ràng buộc Ca 3 qua đêm: giờ bắt đầu 21:00 nằm ngoài Ca 3 bị CHẶN, 22:30-05:30 hôm sau ĐƯỢC PHÉP; chặn gán trùng KTV trên cùng lệnh
         var badCa3 = await lenhSvc.PhanCongKtvAsync(woId, new PhanCongKtvReq
         {
-            KyThuatVienId = "NV098", KhungGioBatDau = tomorrow.AddHours(4), KhungGioKetThuc = tomorrow.AddHours(10)
+            KyThuatVienId = "NV098", KhungGioBatDau = tomorrow.AddHours(21), KhungGioKetThuc = tomorrow.AddHours(23)
         }, "NV002");
         Assert.False(badCa3.Success);
 
@@ -105,9 +105,11 @@ public class PreventiveAndWorkOrderTests
     {
         using var h = new TestDbContextHandle();
         var audit = new AuditLogHelper(h.Db);
+        var baseDate = DateTime.Today;
+        var clock = new FixedTimeProvider(baseDate.AddHours(10));
         var khSvc = new KeHoachService(h.Db, audit);
-        var lenhSvc = new LenhBaoTriService(h.Db, audit);
-        var khoSvc = new KhoService(h.Db, audit);
+        var lenhSvc = new LenhBaoTriService(h.Db, audit, clock);
+        var khoSvc = new KhoService(h.Db, audit, clock);
 
         // Tạo thêm 1 mẫu checklist khác để test chặn gửi nhầm mẫu checklist
         h.Db.MAU_CHECKLIST.Add(new MAU_CHECKLIST
@@ -127,7 +129,6 @@ public class PreventiveAndWorkOrderTests
         var woId = (await khSvc.SyncWorkOrdersAsync(3)).Data!.DanhSachMaLenhMoi[0];
 
         // Phân công KTV NV003 đúng Ca 1 (08:00 - 10:00)
-        var baseDate = DateTime.Today.AddDays(1);
         var pc1 = await lenhSvc.PhanCongKtvAsync(woId, new PhanCongKtvReq
         {
             KyThuatVienId = "NV003", KhungGioBatDau = baseDate.AddHours(8), KhungGioKetThuc = baseDate.AddHours(10)
@@ -158,28 +159,27 @@ public class PreventiveAndWorkOrderTests
             ChoPhepChenNgang = true, LyDoTamDung = "Nhường ưu tiên sự cố khẩn cấp"
         }, "NV002")).Success);
 
-        // Hủy lệnh woUrgent kèm 1 phiếu dự trù dầu VG68 -> tự hủy phiếu dự trù, giải phóng giữ chỗ, đưa YC về DaPheDuyet
+        // Hủy lệnh woUrgent kèm 1 phiếu dự trù dầu VG68 do KTV NV003 lập -> tự hủy phiếu dự trù, giải phóng giữ chỗ, đưa YC về DaPheDuyet
         var phieuDau = await khoSvc.TaoPhieuDuTruAsync(new TaoPhieuDuTruReq
         {
             LenhBaoTriId = woUrgent.LenhBaoTriId, ChiTiet = [new() { PhuTungId = "PT-DAU-VG68", SoLuongDuTru = 5 }]
-        }, "NV002");
+        }, "NV003");
         Assert.Equal(5, h.Db.PHU_TUNG.Find("PT-DAU-VG68")!.SoLuongDangDuTru);
         Assert.True((await lenhSvc.HuyLenhAsync(woUrgent.LenhBaoTriId, new HuyLenhReq { LyDoHuy = "Báo nhầm thiết bị" }, 3)).Success);
         Assert.Equal(0, h.Db.PHU_TUNG.Find("PT-DAU-VG68")!.SoLuongDangDuTru);
         Assert.Equal(CmmsConstants.TrangThaiYeuCau.DaPheDuyet, h.Db.YEU_CAU_BAO_TRI.Find(yc.Data.YeuCauId)!.TrangThaiYeuCau);
 
-        // Tiếp tục vòng đời lệnh PM woId: Dự trù 2 vòng bi
-        var phieu = await khoSvc.TaoPhieuDuTruAsync(new TaoPhieuDuTruReq
-        {
-            LenhBaoTriId = woId, ChiTiet = [new() { PhuTungId = "PT-VB-6205", SoLuongDuTru = 2 }]
-        }, "NV002");
-        Assert.True(phieu.Success);
-
-        // Phân công lại NV003 vào woId (vì lúc nãy đã bị chen ngang -> HuyDieuChuyen) và kiểm tra KTV Readiness
+        // Phân công lại NV003 vào woId (vì lúc nãy đã bị chen ngang -> HuyDieuChuyen) và kiểm tra KTV lập dự trù + Readiness
         Assert.True((await lenhSvc.PhanCongKtvAsync(woId, new PhanCongKtvReq
         {
             KyThuatVienId = "NV003", KhungGioBatDau = baseDate.AddHours(10), KhungGioKetThuc = baseDate.AddHours(12)
         }, "NV002")).Success);
+
+        var phieu = await khoSvc.TaoPhieuDuTruAsync(new TaoPhieuDuTruReq
+        {
+            LenhBaoTriId = woId, ChiTiet = [new() { PhuTungId = "PT-VB-6205", SoLuongDuTru = 2 }]
+        }, "NV003");
+        Assert.True(phieu.Success);
 
         Assert.True((await lenhSvc.BatDauLenhAsync(woId, "NV003")).Success);
         Assert.Equal(CmmsConstants.TrangThaiSanSang.DangBan, h.Db.NHAN_VIEN.Find("NV003")!.TrangThaiSanSang);

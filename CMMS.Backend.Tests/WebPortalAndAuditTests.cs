@@ -575,7 +575,7 @@ public class WebPortalAndAuditTests
         });
         Assert.Equal(HttpStatusCode.OK, approveYcRes.StatusCode);
 
-        var startWindow = DateTime.Today.AddDays(1).AddHours(8);
+        var startWindow = DateTime.Today.AddHours(8);
         var endWindow = startWindow.AddHours(2);
         var createWoRes = await leadClient.PostAsJsonAsync("/api/lenh/tu-yeu-cau", new TaoLenhTuYeuCauReq
         {
@@ -587,17 +587,22 @@ public class WebPortalAndAuditTests
         Assert.Equal(HttpStatusCode.OK, createWoRes.StatusCode);
         var woId = (await createWoRes.Content.ReadFromJsonAsync<ApiResponse<LenhBaoTriDto>>())!.Data!.LenhBaoTriId;
 
-        var createPxRes = await leadClient.PostAsJsonAsync("/api/phieuxuat/du-tru", new TaoPhieuDuTruReq
+        // Trưởng BP (lead.trong) KHÔNG ĐƯỢC tạo phiếu dự trù vật tư -> 403 Forbidden
+        var leadCreatePxRes = await leadClient.PostAsJsonAsync("/api/phieuxuat/du-tru", new TaoPhieuDuTruReq
         {
             LenhBaoTriId = woId,
             ChiTiet = [new() { PhuTungId = "PT-VB-6205", SoLuongDuTru = 1 }]
         });
-        Assert.Equal(HttpStatusCode.OK, createPxRes.StatusCode);
-        var pxId = (await createPxRes.Content.ReadFromJsonAsync<ApiResponse<PhieuDuTruXuatDto>>())!.Data!.PhieuXuatId;
+        Assert.Equal(HttpStatusCode.Forbidden, leadCreatePxRes.StatusCode);
 
-        // 4. Khi chưa phân công KTV: KTV (kể cả có quyền WO_EXECUTE) gọi bat-dau phải bị từ chối (400 BadRequest)
+        // 4. Khi chưa phân công KTV: KTV (kể cả có quyền WO_EXECUTE) gọi bat-dau hoặc tạo phiếu dự trù phải bị từ chối (400 BadRequest)
         var startBeforeAssign = await ktvAssignedClient.PutAsync($"/api/lenh/{woId}/bat-dau", null);
         Assert.Equal(HttpStatusCode.BadRequest, startBeforeAssign.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ktvAssignedClient.PostAsJsonAsync("/api/phieuxuat/du-tru", new TaoPhieuDuTruReq
+        {
+            LenhBaoTriId = woId,
+            ChiTiet = [new() { PhuTungId = "PT-VB-6205", SoLuongDuTru = 1 }]
+        })).StatusCode);
 
         // Trưởng BP phân công cho NV003 (ktv.bale)
         var assignRes = await leadClient.PostAsJsonAsync($"/api/lenh/{woId}/phan-cong", new PhanCongKtvReq
@@ -608,6 +613,15 @@ public class WebPortalAndAuditTests
             VaiTroTrongLenh = CmmsConstants.VaiTroTrongLenh.ThoChinh
         });
         Assert.Equal(HttpStatusCode.OK, assignRes.StatusCode);
+
+        // Sau khi được phân công, KTV NV003 lập phiếu dự trù vật tư -> 200 OK
+        var createPxRes = await ktvAssignedClient.PostAsJsonAsync("/api/phieuxuat/du-tru", new TaoPhieuDuTruReq
+        {
+            LenhBaoTriId = woId,
+            ChiTiet = [new() { PhuTungId = "PT-VB-6205", SoLuongDuTru = 1 }]
+        });
+        Assert.Equal(HttpStatusCode.OK, createPxRes.StatusCode);
+        var pxId = (await createPxRes.Content.ReadFromJsonAsync<ApiResponse<PhieuDuTruXuatDto>>())!.Data!.PhieuXuatId;
 
         // 5. Trưởng BP (lead.trong) và Quản lý nhà máy (manager.an) KHÔNG ĐƯỢC gọi bat-dau, tam-dung, tiep-tuc, ket-thuc, baocao-suco, khai-bao, nghiem-thu -> 403 Forbidden
         Assert.Equal(HttpStatusCode.Forbidden, (await leadClient.PutAsync($"/api/lenh/{woId}/bat-dau", null)).StatusCode);
@@ -672,16 +686,17 @@ public class WebPortalAndAuditTests
         // Quản lý nhà máy (manager.an - có quyền STOCK_ADJUST_APPROVE) duyệt vượt dự trù -> 200 OK
         Assert.Equal(HttpStatusCode.OK, (await managerClient.PutAsJsonAsync($"/api/phieuxuat/{pxId}/duyet-vuot", new DuyetVuotDuTruReq { LaPheDuyet = true })).StatusCode);
 
-        // Trưởng BP xác nhận xuất dùng trừ tồn kho -> 200 OK
-        Assert.Equal(HttpStatusCode.OK, (await leadClient.PutAsync($"/api/phieuxuat/{pxId}/xac-nhan-xuat", null)).StatusCode);
+        // Trước khi KTV hoàn thành lệnh, Trưởng BP thử xác nhận xuất dùng trừ tồn kho -> bị chặn 400 BadRequest
+        Assert.Equal(HttpStatusCode.BadRequest, (await leadClient.PutAsync($"/api/phieuxuat/{pxId}/xac-nhan-xuat", null)).StatusCode);
 
         // KTV NV003 lưu báo cáo sự cố và kết thúc lệnh
+        var nowRef1 = DateTime.Now;
         Assert.Equal(HttpStatusCode.OK, (await ktvAssignedClient.PostAsJsonAsync($"/api/lenh/{woId}/baocao-suco", new BaoCaoSuCoUpsertReq
         {
             MaLoiChinhThucId = "LOI-QUA-NHIET",
             CoDungMay = true,
-            ThoiDiemXayRa = DateTime.Now.AddHours(-2),
-            ThoiDiemKhoiPhuc = DateTime.Now.AddMinutes(-5),
+            ThoiDiemXayRa = nowRef1.AddHours(-2),
+            ThoiDiemKhoiPhuc = nowRef1.AddMinutes(-5),
             MoTaHuHong = "Rỗ bề mặt vòng bi trục chính",
             NguyenNhanGocRe = "Mỏi vật liệu sau chu kỳ vận hành",
             MucDoAnhHuongPhanTram = 100,
@@ -690,6 +705,9 @@ public class WebPortalAndAuditTests
 
         Assert.Equal(HttpStatusCode.BadRequest, (await ktvOtherClient.PutAsJsonAsync($"/api/lenh/{woId}/ket-thuc", new KetThucLenhReq())).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await ktvAssignedClient.PutAsJsonAsync($"/api/lenh/{woId}/ket-thuc", new KetThucLenhReq())).StatusCode);
+
+        // Sau khi KTV hoàn thành lệnh, Trưởng BP xác nhận xuất dùng trừ tồn kho -> 200 OK
+        Assert.Equal(HttpStatusCode.OK, (await leadClient.PutAsync($"/api/phieuxuat/{pxId}/xac-nhan-xuat", null)).StatusCode);
 
         // 8. Nghiệm thu bàn giao (BM-06):
         // - KTV gọi /nghiem-thu bị chặn 403 Forbidden
@@ -805,7 +823,7 @@ public class WebPortalAndAuditTests
         Assert.Equal(HttpStatusCode.OK, assignRes.StatusCode);
         var pcDto = (await assignRes.Content.ReadFromJsonAsync<ApiResponse<PhanCongKtvDto>>())!.Data!;
 
-        var reserveRes = await leadClient.PostAsJsonAsync("/api/phieuxuat/du-tru", new TaoPhieuDuTruReq
+        var reserveRes = await ktvClient.PostAsJsonAsync("/api/phieuxuat/du-tru", new TaoPhieuDuTruReq
         {
             LenhBaoTriId = woDto.LenhBaoTriId,
             GhiChu = "Dự trù vòng bi trục chính theo định mức BOM",
@@ -815,15 +833,32 @@ public class WebPortalAndAuditTests
         var pxDto = (await reserveRes.Content.ReadFromJsonAsync<ApiResponse<PhieuDuTruXuatDto>>())!.Data!;
         Assert.Equal(CmmsConstants.TrangThaiPhieuXuat.DangDuTru, pxDto.TrangThaiPhieu);
 
-        // Bước 4: KTV (ktv.bale - NV003) bắt đầu thực hiện, lập báo cáo xử lý sự cố (chốt mã lỗi thực tế LOI-QUA-NHIET), khai báo vật tư thực dùng & hoàn thành chốt giờ công
+        // Bước 4: KTV (ktv.bale - NV003) bắt đầu thực hiện, lập báo cáo xử lý sự cố (chốt mã lỗi thực tế LOI-QUA-NHIET), khai báo vật tư thực dùng & hoàn thành để hệ thống tự chốt giờ công
         var startWoRes = await ktvClient.PutAsync($"/api/lenh/{woDto.LenhBaoTriId}/bat-dau", null);
         Assert.Equal(HttpStatusCode.OK, startWoRes.StatusCode);
+
+        var nowRef = DateTime.Now;
+        // Lùi mốc bắt đầu về 2.52 giờ trước để xác minh backend tự cộng dồn giờ công khi hoàn thành
+        factory.WithDb(db =>
+        {
+            var startedAt = nowRef.AddHours(-2.52);
+            var lenhEntity = db.LENH_BAO_TRI.Find(woDto.LenhBaoTriId)!;
+            lenhEntity.ThoiDiemThucTeBatDau = startedAt;
+            var pcEntity = db.PHAN_CONG_KTV.Find(pcDto.PhanCongId)!;
+            pcEntity.ThoiDiemPhanCong = nowRef.AddHours(-2.6);
+            var startLog = db.NHAT_KY_HE_THONG
+                .Where(n => n.DoiTuongTacDong == woDto.LenhBaoTriId && n.MoTaChiTiet.StartsWith("[WO_START]"))
+                .OrderByDescending(n => n.NhatKyId)
+                .First();
+            startLog.ThoiDiem = startedAt;
+            db.SaveChanges();
+        });
 
         var tbDuringWo = (await ktvClient.GetFromJsonAsync<ApiResponse<PhieuLyLichThietBiDto>>("/api/thietbi/TB-CNC-01/ly-lich"))!.Data!;
         Assert.Equal(CmmsConstants.TrangThaiThietBi.DangBaoTri, tbDuringWo.ThongTinChung.TrangThaiVanHanh);
 
-        var incidentStart = DateTime.Now.AddHours(-2);
-        var incidentEnd = DateTime.Now.AddMinutes(-10);
+        var incidentStart = nowRef.AddHours(-2);
+        var incidentEnd = nowRef.AddMinutes(-10);
         var reportRes = await ktvClient.PostAsJsonAsync($"/api/lenh/{woDto.LenhBaoTriId}/baocao-suco", new BaoCaoSuCoUpsertReq
         {
             MaLoiChinhThucId = "LOI-QUA-NHIET",
@@ -847,14 +882,18 @@ public class WebPortalAndAuditTests
         var declaredPx = (await declareRes.Content.ReadFromJsonAsync<ApiResponse<PhieuDuTruXuatDto>>())!.Data!;
         Assert.Equal(CmmsConstants.TrangThaiPhieuXuat.DaKhaiBaoThucDung, declaredPx.TrangThaiPhieu);
 
-        var finishRes = await ktvClient.PutAsJsonAsync($"/api/lenh/{woDto.LenhBaoTriId}/ket-thuc", new KetThucLenhReq
+        var manualFinishRes = await ktvClient.PutAsJsonAsync($"/api/lenh/{woDto.LenhBaoTriId}/ket-thuc", new KetThucLenhReq
         {
             GioCongKtv = [new() { PhanCongId = pcDto.PhanCongId, SoGioCongThucTe = 2.5m }]
         });
+        Assert.Equal(HttpStatusCode.BadRequest, manualFinishRes.StatusCode);
+
+        var finishRes = await ktvClient.PutAsJsonAsync($"/api/lenh/{woDto.LenhBaoTriId}/ket-thuc", new KetThucLenhReq());
         Assert.Equal(HttpStatusCode.OK, finishRes.StatusCode);
 
         var woAfterFinish = (await leadClient.GetFromJsonAsync<ApiResponse<LenhBaoTriDetailDto>>($"/api/lenh/{woDto.LenhBaoTriId}"))!.Data!;
         Assert.Equal(CmmsConstants.TrangThaiLenh.DaHoanThanh, woAfterFinish.TrangThaiLenh);
+        Assert.True(woAfterFinish.PhanCong[0].SoGioCongThucTe >= 2.5m);
 
         // Bước 5: Trưởng BP xác nhận xuất kho vật tư, ký nghiệm thu bàn giao (BM-06) và phê duyệt đóng lệnh
         var issueConfirmRes = await leadClient.PutAsync($"/api/phieuxuat/{pxDto.PhieuXuatId}/xac-nhan-xuat", null);

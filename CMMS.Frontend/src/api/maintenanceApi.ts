@@ -229,7 +229,7 @@ export const maintenanceApi = {
     return res.data;
   },
 
-  async ketThucLenh(id: string, req: KetThucLenhReq): Promise<ApiResponse<boolean>> {
+  async ketThucLenh(id: string, req: KetThucLenhReq = {}): Promise<ApiResponse<boolean>> {
     const res = await client.put<ApiResponse<boolean>>(
       `/api/lenh/${encodeURIComponent(id)}/ket-thuc`,
       req

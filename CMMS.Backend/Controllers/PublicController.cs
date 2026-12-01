@@ -102,15 +102,6 @@ public class PublicController(CmmsDbContext db, IThietBiService thietBiService) 
             .Include(t => t.BoPhanQuanLy)
             .AsQueryable();
 
-        if (!string.IsNullOrWhiteSpace(keyword))
-        {
-            var kw = keyword.Trim();
-            q = q.Where(t => t.ThietBiId.Contains(kw)
-                          || t.TenThietBi.Contains(kw)
-                          || t.Model.Contains(kw)
-                          || t.Serial.Contains(kw)
-                          || t.NhaSanXuat.Contains(kw));
-        }
         if (!string.IsNullOrWhiteSpace(viTriId))
             q = q.Where(t => t.ViTriLapDatId == viTriId || t.ViTriLapDat.DonViChaId == viTriId);
         if (!string.IsNullOrWhiteSpace(nhomId))
@@ -122,6 +113,22 @@ public class PublicController(CmmsDbContext db, IThietBiService thietBiService) 
             .OrderBy(t => t.ThietBiChaId != null)
             .ThenBy(t => t.ThietBiId)
             .ToListAsync();
+
+        if (!string.IsNullOrWhiteSpace(keyword))
+        {
+            entities = entities
+                .Where(t => TextSearchHelper.MatchesKeyword(
+                    keyword,
+                    t.ThietBiId,
+                    t.TenThietBi,
+                    t.Model,
+                    t.Serial,
+                    t.NhaSanXuat,
+                    t.NhomThietBi?.TenNhom,
+                    t.ViTriLapDat?.TenDonVi,
+                    t.ThietBiCha?.TenThietBi))
+                .ToList();
+        }
 
         var items = entities.Select(MapPublicItem).ToList();
         if (!tree)

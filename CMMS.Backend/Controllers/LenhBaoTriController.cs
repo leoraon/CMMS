@@ -84,8 +84,11 @@ public class LenhBaoTriController(ILenhBaoTriService svc) : ApiControllerBase
         MaQuyen.REPORT_MAINTENANCE_VIEW,
         MaQuyen.REPORT_VIEW_ALL,
         MaQuyen.KPI_MONITOR)]
-    public async Task<IActionResult> GetHoSoKtv()
-        => FromResult(await svc.GetHoSoKtvAsync());
+    public async Task<IActionResult> GetHoSoKtv(
+        [FromQuery] string? thietBiId = null,
+        [FromQuery] DateTime? tuGio = null,
+        [FromQuery] DateTime? denGio = null)
+        => FromResult(await svc.GetHoSoKtvAsync(thietBiId, tuGio, denGio));
 
     [HttpPut("ktv/{nhanVienId}/chuyen-mon")]
     [RequirePermission(MaQuyen.WO_CREATE_DISPATCH, MaQuyen.USER_MANAGE)]
@@ -105,22 +108,22 @@ public class LenhBaoTriController(ILenhBaoTriService svc) : ApiControllerBase
     [HttpPut("{id}/bat-dau")]
     [RequirePermission(MaQuyen.WO_EXECUTE)]
     public async Task<IActionResult> BatDau(string id)
-        => FromResult(await svc.BatDauLenhAsync(id, CurrentNhanVienId));
+        => FromResult(await svc.BatDauLenhAsync(id, CurrentNhanVienId, CurrentTaiKhoanId));
 
     [HttpPut("{id}/tam-dung")]
     [RequirePermission(MaQuyen.WO_EXECUTE)]
     public async Task<IActionResult> TamDung(string id, [FromBody] TamDungLenhReq req)
-        => FromResult(await svc.TamDungLenhAsync(id, req, CurrentNhanVienId));
+        => FromResult(await svc.TamDungLenhAsync(id, req, CurrentNhanVienId, CurrentTaiKhoanId));
 
     [HttpPut("{id}/tiep-tuc")]
     [RequirePermission(MaQuyen.WO_EXECUTE)]
     public async Task<IActionResult> TiepTuc(string id)
-        => FromResult(await svc.TiepTucLenhAsync(id, CurrentNhanVienId));
+        => FromResult(await svc.TiepTucLenhAsync(id, CurrentNhanVienId, CurrentTaiKhoanId));
 
     [HttpPut("{id}/ket-thuc")]
     [RequirePermission(MaQuyen.WO_EXECUTE)]
-    public async Task<IActionResult> KetThuc(string id, [FromBody] KetThucLenhReq req)
-        => FromResult(await svc.KetThucLenhAsync(id, req, CurrentNhanVienId));
+    public async Task<IActionResult> KetThuc(string id, [FromBody] KetThucLenhReq? req = null)
+        => FromResult(await svc.KetThucLenhAsync(id, req ?? new KetThucLenhReq(), CurrentNhanVienId, CurrentTaiKhoanId));
 
     [HttpPost("{id}/checklist-ketqua")]
     [RequirePermission(MaQuyen.CHECKLIST_RECORD)]

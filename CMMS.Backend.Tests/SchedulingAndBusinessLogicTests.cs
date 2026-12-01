@@ -176,6 +176,11 @@ public class SchedulingAndBusinessLogicTests
             KhungGioBatDau = new DateTime(2026, 2, 1, 14, 0, 0),
             KhungGioKetThuc = new DateTime(2026, 2, 1, 15, 0, 0)
         }, "NV002")).Success);
+        // Kiểm tra quy tắc 15 phút trước ca: NV009 (Ca 2: 14:00-22:00) bấm Bắt đầu lúc 09:00 hoặc 13:30 bị chặn, vào khung Ca 2 (14:00) được phép!
+        Assert.False((await lenhSvc.BatDauLenhAsync(cmWo.LenhBaoTriId, "NV009")).Success);
+        clock.SetLocalTime(new DateTime(2026, 2, 4, 13, 30, 0));
+        Assert.False((await lenhSvc.BatDauLenhAsync(cmWo.LenhBaoTriId, "NV009")).Success);
+        clock.SetLocalTime(new DateTime(2026, 2, 4, 13, 45, 0));
         Assert.True((await lenhSvc.BatDauLenhAsync(cmWo.LenhBaoTriId, "NV009")).Success);
         Assert.True((await lenhSvc.KetThucLenhAsync(cmWo.LenhBaoTriId, new KetThucLenhReq
         {
@@ -219,6 +224,38 @@ public class SchedulingAndBusinessLogicTests
         var planAfterClose = h.Db.KE_HOACH_BAO_TRI.Find("KH-RB-01")!;
         Assert.Equal(new DateOnly(2026, 2, 3), planAfterClose.NgayHoanThanhGanNhat);
         Assert.Equal(new DateOnly(2026, 3, 3), planAfterClose.NgayDenHanTiepTheo);
+
+        // Chặn trưởng BP nhập tùy ý ngày đến hạn: hoàn thành gần nhất 2026-02-03, đổi chu kỳ 4 ngày nhưng nhập 2026-02-20 -> BỊ CHẶN
+        var arbitraryDue = await khSvc.UpdateAsync("KH-RB-01", new KeHoachUpsertReq
+        {
+            TenKeHoach = "Bảo dưỡng Robot định kỳ", ThietBiId = "TB-RB-01", MauChecklistId = "CK-RB-01",
+            DonViChuKy = "Ngay", GiaTriChuKy = 4, SoNgaySinhLenhTruoc = 1, ThoiGianDuKienPhut = 60,
+            NgayBatDauApDung = new DateOnly(2026, 1, 31), NgayDenHanTiepTheo = new DateOnly(2026, 2, 20)
+        });
+        Assert.False(arbitraryDue.Success);
+        Assert.Contains("07/02/2026", arbitraryDue.Message);
+        Assert.Equal(new DateOnly(2026, 3, 3), h.Db.KE_HOACH_BAO_TRI.Find("KH-RB-01")!.NgayDenHanTiepTheo);
+
+        // Không gửi ngày đến hạn -> hệ thống tự tính = 2026-02-03 + 4 ngày = 2026-02-07
+        var autoDue = await khSvc.UpdateAsync("KH-RB-01", new KeHoachUpsertReq
+        {
+            TenKeHoach = "Bảo dưỡng Robot định kỳ", ThietBiId = "TB-RB-01", MauChecklistId = "CK-RB-01",
+            DonViChuKy = "Ngay", GiaTriChuKy = 4, SoNgaySinhLenhTruoc = 1, ThoiGianDuKienPhut = 60,
+            NgayBatDauApDung = new DateOnly(2026, 1, 31)
+        });
+        Assert.True(autoDue.Success);
+        Assert.Equal(new DateOnly(2026, 2, 7), autoDue.Data!.NgayDenHanTiepTheo);
+
+        // Tạo mới kế hoạch kèm ngày đến hạn khác ngày bắt đầu áp dụng -> BỊ CHẶN (kỳ đầu tiên = ngày bắt đầu)
+        var createArbitrary = await khSvc.CreateAsync(new KeHoachUpsertReq
+        {
+            KeHoachId = "KH-ERR-DUE", TenKeHoach = "Nhập tay hạn", ThietBiId = "TB-CNC-01",
+            MauChecklistId = "CK-CNC-01", DonViChuKy = "Thang", GiaTriChuKy = 1, SoNgaySinhLenhTruoc = 3,
+            ThoiGianDuKienPhut = 60, NgayBatDauApDung = new DateOnly(2026, 6, 1), NgayDenHanTiepTheo = new DateOnly(2026, 12, 13),
+            TrangThaiKeHoach = CmmsConstants.TrangThaiKeHoach.TamDung
+        });
+        Assert.False(createArbitrary.Success);
+        Assert.Contains("01/06/2026", createArbitrary.Message);
 
         // Đổi chu kỳ kế hoạch sang Quý (1 quý) khi đã có NgayHoanThanhGanNhat -> tự tính lại từ 2026-02-03 thành 2026-05-03
         var changeToQuarter = await khSvc.UpdateAsync("KH-RB-01", new KeHoachUpsertReq
@@ -590,13 +627,13 @@ public class SchedulingAndBusinessLogicTests
         Assert.True((await lenhSvc.PhanCongKtvAsync(woId, new PhanCongKtvReq
         {
             KyThuatVienId = "NV003",
-            KhungGioBatDau = new DateTime(2026, 11, 20, 8, 0, 0),
-            KhungGioKetThuc = new DateTime(2026, 11, 20, 9, 0, 0)
+            KhungGioBatDau = new DateTime(2026, 11, 10, 8, 0, 0),
+            KhungGioKetThuc = new DateTime(2026, 11, 10, 9, 0, 0)
         }, "NV002")).Success);
         var px = (await kho.TaoPhieuDuTruAsync(new TaoPhieuDuTruReq
         {
             LenhBaoTriId = woId, ChiTiet = [new() { PhuTungId = "PT-VB-6205", SoLuongDuTru = 2 }]
-        }, "NV002")).Data!;
+        }, "NV003")).Data!;
         var overOk = await kho.KhaiBaoThucDungAsync(px.PhieuXuatId, new KhaiBaoThucDungReq
         {
             ChiTiet = [new() { PhuTungId = "PT-VB-6205", SoLuongThucDung = 25, GhiChuGiaiTrinh = "Vượt quá cả tồn kho" }]
@@ -606,7 +643,7 @@ public class SchedulingAndBusinessLogicTests
         var rejectOver = await kho.DuyetVuotDuTruAsync(px.PhieuXuatId, new DuyetVuotDuTruReq { LaPheDuyet = false, GhiChu = "Nhập sai số" }, "NV002");
         Assert.True(rejectOver.Success);
         Assert.Null(rejectOver.Data!.ChiTiet[0].SoLuongThucDung);
-        Assert.True((await kho.HuyPhieuDuTruAsync(px.PhieuXuatId)).Success);
+        Assert.True((await kho.HuyPhieuDuTruAsync(px.PhieuXuatId, "NV003")).Success);
 
         // Chặn đổi LaCumChiTiet nhóm đang dùng & chặn đổi nhóm máy đang có kế hoạch hoạt động
         Assert.False((await dmSvc.UpdateNhomThietBiAsync("NHOM-TIEN-CNC", new NhomThietBiDto
@@ -694,6 +731,154 @@ public class SchedulingAndBusinessLogicTests
         // Chuyển TB-CNC-01 sang NgungSuDung -> tự động tắt kế hoạch KH-INV-01 sang NgungApDung
         Assert.True((await tbSvc.UpdateTrangThaiAsync("TB-CNC-01", CmmsConstants.TrangThaiThietBi.NgungSuDung)).Success);
         Assert.Equal(CmmsConstants.TrangThaiKeHoach.NgungApDung, h.Db.KE_HOACH_BAO_TRI.Find("KH-INV-01")!.TrangThaiKeHoach);
+    }
+
+    [Fact]
+    public async Task MultiDayPauseResume_AutoComputesLaborHours_ExcludesPauseTime_AndBlocksManualHours()
+    {
+        var clock = new MutableTimeProvider(new DateTime(2026, 12, 1, 7, 30, 0));
+        using var h = new TestDbContextHandle();
+        var audit = new AuditLogHelper(h.Db, clock);
+        var lenhSvc = new LenhBaoTriService(h.Db, audit, clock);
+        var ycSvc = new YeuCauService(h.Db, new FileStorageHelper(new DummyEnv(Path.GetTempPath())), clock);
+
+        var slotStart = new DateTime(2026, 12, 1, 8, 0, 0);
+        var slotEnd = new DateTime(2026, 12, 1, 12, 0, 0);
+
+        Assert.False((await lenhSvc.GetHoSoKtvAsync("TB-CNC-01", slotStart, null)).Success);
+        var availBefore = await lenhSvc.GetHoSoKtvAsync("TB-CNC-01", slotStart, slotEnd);
+        Assert.True(availBefore.Success);
+        Assert.Contains(availBefore.Data!, k => k.NhanVienId == "NV003");
+
+        var yc1 = (await ycSvc.TaoYeuCauAsync(new TaoSuaYeuCauReq
+        {
+            ThietBiId = "TB-CNC-01",
+            MoTaTrieuChung = "Đảo trục chính khi cắt nặng",
+            MayDangDung = true,
+            MucUuTienDeXuatId = 2
+        }, "NV013")).Data!;
+        Assert.True((await ycSvc.DuyetHoacTuChoiAsync(yc1.YeuCauId, new DuyetYeuCauReq
+        {
+            LaPheDuyet = true,
+            MaLoiId = "LOI-QUA-NHIET",
+            MucUuTienChinhThucId = 2,
+            HuongXuLy = CmmsConstants.HuongXuLy.SuaChuaTheoKeHoach
+        }, "NV002")).Success);
+
+        var wo1 = (await lenhSvc.TaoLenhTuYeuCauAsync(new TaoLenhTuYeuCauReq
+        {
+            YeuCauId = yc1.YeuCauId,
+            NoiDungCongViec = "Thay cặp vòng bi trục chính nhiều ngày",
+            ThoiGianDuKienBatDau = slotStart,
+            ThoiGianDuKienKetThuc = slotEnd
+        }, "NV002", 2)).Data!;
+
+        var pc1Res = await lenhSvc.PhanCongKtvAsync(wo1.LenhBaoTriId, new PhanCongKtvReq
+        {
+            KyThuatVienId = "NV003",
+            KhungGioBatDau = slotStart,
+            KhungGioKetThuc = slotEnd
+        }, "NV002");
+        Assert.True(pc1Res.Success);
+        long pc1Id = pc1Res.Data!.PhanCongId;
+
+        var availBusy = await lenhSvc.GetHoSoKtvAsync("TB-CNC-01", slotStart, slotEnd);
+        Assert.True(availBusy.Success);
+        Assert.DoesNotContain(availBusy.Data!, k => k.NhanVienId == "NV003");
+
+        // Ngày 1: 08:00 Bắt đầu -> 12:00 Tạm dừng (4.00h)
+        clock.SetLocalTime(new DateTime(2026, 12, 1, 8, 0, 0));
+        Assert.True((await lenhSvc.BatDauLenhAsync(wo1.LenhBaoTriId, "NV003", 3)).Success);
+
+        clock.AdvanceHours(4);
+        Assert.True((await lenhSvc.TamDungLenhAsync(wo1.LenhBaoTriId, new TamDungLenhReq
+        {
+            LyDoTamDung = "Chờ vòng bi chính hãng nhập kho"
+        }, "NV003", 3)).Success);
+        Assert.Equal(CmmsConstants.TrangThaiLenh.TamDung, h.Db.LENH_BAO_TRI.Find(wo1.LenhBaoTriId)!.TrangThaiLenh);
+        Assert.Equal(4.00m, h.Db.PHAN_CONG_KTV.Find(pc1Id)!.SoGioCongThucTe);
+
+        // Ngày 2: 08:00 Tiếp tục (khoảng dừng 20h không tính) -> 11:30 Tạm dừng (+3.50h = 7.50h)
+        clock.SetLocalTime(new DateTime(2026, 12, 2, 8, 0, 0));
+        Assert.True((await lenhSvc.TiepTucLenhAsync(wo1.LenhBaoTriId, "NV003", 3)).Success);
+        Assert.Equal(4.00m, h.Db.PHAN_CONG_KTV.Find(pc1Id)!.SoGioCongThucTe);
+
+        clock.AdvanceHours(3.5);
+        Assert.True((await lenhSvc.TamDungLenhAsync(wo1.LenhBaoTriId, new TamDungLenhReq
+        {
+            LyDoTamDung = "Chờ cân bằng động trục chính"
+        }, "NV003", 3)).Success);
+        Assert.Equal(7.50m, h.Db.PHAN_CONG_KTV.Find(pc1Id)!.SoGioCongThucTe);
+
+        // Ngày 3: 09:00 Tiếp tục -> 11:00 Hoàn thành (+2.00h = 9.50h); chặn tự nhập giờ công
+        clock.SetLocalTime(new DateTime(2026, 12, 3, 9, 0, 0));
+        Assert.True((await lenhSvc.TiepTucLenhAsync(wo1.LenhBaoTriId, "NV003", 3)).Success);
+
+        clock.AdvanceHours(2);
+        var manualRes = await lenhSvc.KetThucLenhAsync(wo1.LenhBaoTriId, new KetThucLenhReq
+        {
+            GioCongKtv = [new() { PhanCongId = pc1Id, SoGioCongThucTe = 12m }]
+        }, "NV003", 3);
+        Assert.False(manualRes.Success);
+
+        var autoFinishRes = await lenhSvc.KetThucLenhAsync(wo1.LenhBaoTriId, new KetThucLenhReq(), "NV003", 3);
+        Assert.True(autoFinishRes.Success);
+
+        var lenh1 = h.Db.LENH_BAO_TRI.Find(wo1.LenhBaoTriId)!;
+        var pc1 = h.Db.PHAN_CONG_KTV.Find(pc1Id)!;
+        Assert.Equal(CmmsConstants.TrangThaiLenh.DaHoanThanh, lenh1.TrangThaiLenh);
+        Assert.Equal(CmmsConstants.TrangThaiPhanCong.HoanThanh, pc1.TrangThaiPhanCong);
+        Assert.Equal(9.50m, pc1.SoGioCongThucTe);
+
+        // Kết thúc trực tiếp khi lệnh đang ở trạng thái TamDung -> bảo toàn giờ đã tích lũy, không cộng giờ nghỉ
+        var clock2 = new MutableTimeProvider(new DateTime(2026, 12, 4, 7, 30, 0));
+        using var h2 = new TestDbContextHandle();
+        var lenhSvc2 = new LenhBaoTriService(h2.Db, new AuditLogHelper(h2.Db, clock2), clock2);
+        var ycSvc2 = new YeuCauService(h2.Db, new FileStorageHelper(new DummyEnv(Path.GetTempPath())), clock2);
+
+        var s2Start = new DateTime(2026, 12, 4, 8, 0, 0);
+        var s2End = new DateTime(2026, 12, 4, 12, 0, 0);
+        var yc2 = (await ycSvc2.TaoYeuCauAsync(new TaoSuaYeuCauReq
+        {
+            ThietBiId = "TB-CNC-01",
+            MoTaTrieuChung = "Kiểm tra áp lực thủy lực",
+            MayDangDung = false,
+            MucUuTienDeXuatId = 2
+        }, "NV013")).Data!;
+        Assert.True((await ycSvc2.DuyetHoacTuChoiAsync(yc2.YeuCauId, new DuyetYeuCauReq
+        {
+            LaPheDuyet = true,
+            MaLoiId = "LOI-QUA-NHIET",
+            MucUuTienChinhThucId = 2,
+            HuongXuLy = CmmsConstants.HuongXuLy.SuaChuaTheoKeHoach
+        }, "NV002")).Success);
+
+        var wo2 = (await lenhSvc2.TaoLenhTuYeuCauAsync(new TaoLenhTuYeuCauReq
+        {
+            YeuCauId = yc2.YeuCauId,
+            NoiDungCongViec = "Kiểm tra van điều áp",
+            ThoiGianDuKienBatDau = s2Start,
+            ThoiGianDuKienKetThuc = s2End
+        }, "NV002", 2)).Data!;
+        var pc2Id = (await lenhSvc2.PhanCongKtvAsync(wo2.LenhBaoTriId, new PhanCongKtvReq
+        {
+            KyThuatVienId = "NV003",
+            KhungGioBatDau = s2Start,
+            KhungGioKetThuc = s2End
+        }, "NV002")).Data!.PhanCongId;
+
+        clock2.SetLocalTime(s2Start);
+        Assert.True((await lenhSvc2.BatDauLenhAsync(wo2.LenhBaoTriId, "NV003", 3)).Success);
+
+        clock2.AdvanceHours(2.25);
+        Assert.True((await lenhSvc2.TamDungLenhAsync(wo2.LenhBaoTriId, new TamDungLenhReq
+        {
+            LyDoTamDung = "Chờ xác nhận dừng máy cuối ca"
+        }, "NV003", 3)).Success);
+
+        clock2.AdvanceHours(5);
+        Assert.True((await lenhSvc2.KetThucLenhAsync(wo2.LenhBaoTriId, new KetThucLenhReq(), "NV003", 3)).Success);
+        Assert.Equal(2.25m, h2.Db.PHAN_CONG_KTV.Find(pc2Id)!.SoGioCongThucTe);
     }
 
     private sealed class DummyEnv(string root) : IWebHostEnvironment

@@ -2,7 +2,6 @@
   <Folder Name="/Database/">
     <File Path="Database/create-database.sql" />
     <File Path="Database/seed_data.sql" />
-    <File Path="Database/seed-data.sql" />
     <File Path="Database/erd-diagram.mmd" />
     <File Path="Database/schema.dbml" />
   </Folder>

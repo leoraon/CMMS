@@ -37,6 +37,9 @@ export interface NhanVienCatalogDto {
   trangThaiSanSang?: string | null;
   trangThai: string;
   coTaiKhoan: boolean;
+  laKyThuatVien?: boolean;
+  vaiTroId?: number | null;
+  tenVaiTro?: string | null;
 }
 
 export interface NhanVienUpsertReq {

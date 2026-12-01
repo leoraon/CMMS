@@ -743,7 +743,46 @@ export const EquipmentView: React.FC = () => {
   const hasActiveFilter = Boolean(
     keyword.trim() || viTriId || boPhanId || nhomId || trangThai
   );
-  const tableDataSource = !hasActiveFilter ? treeData : flatData;
+  const tableDataSource = useMemo(() => {
+    if (!hasActiveFilter) return treeData;
+    const norm = (s?: string | null) =>
+      (s || '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd');
+    const tokens = norm(keyword).split(/\s+/).filter(Boolean);
+    const pool =
+      allEquipmentCatalog.length > 0 && !viTriId && !boPhanId && !nhomId && !trangThai
+        ? allEquipmentCatalog
+        : flatData;
+    if (tokens.length === 0) return flatData;
+    return pool.filter((tb) => {
+      const fields = [
+        tb.thietBiId,
+        tb.tenThietBi,
+        tb.model,
+        tb.serial,
+        tb.nhaSanXuat,
+        tb.tenNhomThietBi,
+        tb.tenViTriLapDat,
+        tb.tenBoPhanQuanLy,
+        tb.tenThietBiCha,
+      ].map(norm);
+      return tokens.every((tk) => fields.some((f) => f.includes(tk)));
+    });
+  }, [
+    hasActiveFilter,
+    treeData,
+    flatData,
+    allEquipmentCatalog,
+    keyword,
+    viTriId,
+    boPhanId,
+    nhomId,
+    trangThai,
+  ]);
 
   const columns = [
     {
@@ -1062,29 +1101,20 @@ export const EquipmentView: React.FC = () => {
       >
         <Row gutter={[12, 12]} align="middle">
           <Col xs={24} sm={12} md={6}>
-            <AutoComplete
-              style={{ width: '100%', display: 'block' }}
+            <Input
               value={keyword}
-              options={autoCompleteOptions}
-              onChange={(val) => {
+              placeholder="Gõ mã máy, tên máy, model, serial để tìm..."
+              prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
+              onChange={(e) => {
+                const val = e.target.value;
                 setKeyword(val);
-                if (!val) {
+                if (!val.trim()) {
                   loadEquipmentData({ keyword: '' });
                 }
               }}
-              onSelect={(val) => {
-                setKeyword(val);
-                loadEquipmentData({ keyword: val });
-              }}
-              popupMatchSelectWidth={460}
-            >
-              <Input
-                placeholder="Gõ mã máy, tên máy, model, serial để tìm..."
-                prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
-                onPressEnter={() => loadEquipmentData()}
-                allowClear
-              />
-            </AutoComplete>
+              onPressEnter={() => loadEquipmentData({ keyword })}
+              allowClear
+            />
           </Col>
           <Col xs={24} sm={12} md={4}>
             <Select

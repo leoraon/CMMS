@@ -16,6 +16,9 @@ public class NhanVienDto
     public string? TrangThaiSanSang { get; set; }
     public string TrangThai { get; set; } = string.Empty;
     public bool CoTaiKhoan { get; set; }
+    public bool LaKyThuatVien { get; set; }
+    public int? VaiTroId { get; set; }
+    public string? TenVaiTro { get; set; }
 }
 
 public class NhanVienUpsertReq

@@ -301,9 +301,8 @@ export const MaintenanceView: React.FC = () => {
   const [pauseSubmitting, setPauseSubmitting] = useState<boolean>(false);
   const [pauseForm] = Form.useForm();
 
-  // Kết thúc lệnh & ghi nhận giờ công KTV
+  // Kết thúc lệnh (giờ công KTV do hệ thống tự động tính)
   const [finishModalOpen, setFinishModalOpen] = useState<boolean>(false);
-  const [finishHoursMap, setFinishHoursMap] = useState<Record<number, number>>({});
   const [finishSubmitting, setFinishSubmitting] = useState<boolean>(false);
 
   // Hủy lệnh bảo trì
@@ -313,6 +312,73 @@ export const MaintenanceView: React.FC = () => {
 
   // Phân công KTV trong lệnh (4.3.3)
   const [assignForm] = Form.useForm();
+  const planDonViWatch = Form.useWatch('donViChuKy', planForm) as string | undefined;
+  const planGiaTriWatch = Form.useWatch('giaTriChuKy', planForm) as number | undefined;
+  const planNgayBatDauWatch = Form.useWatch('ngayBatDauApDung', planForm) as
+    | Dayjs
+    | undefined;
+
+  // Ngày đến hạn tiếp theo do hệ thống tự tính (đồng bộ với KeHoachService.ComputeExpectedNextDue)
+  const planNextDuePreview = useMemo(() => {
+    if (!planNgayBatDauWatch || !planDonViWatch || !planGiaTriWatch) return null;
+    const start = planNgayBatDauWatch.startOf('day');
+    const addCycle = (base: Dayjs): Dayjs => {
+      const step = Math.max(1, Number(planGiaTriWatch) || 1);
+      const months =
+        planDonViWatch === 'Thang'
+          ? step
+          : planDonViWatch === 'Quy'
+            ? step * 3
+            : planDonViWatch === 'Nam'
+              ? step * 12
+              : 0;
+      if (planDonViWatch === 'Ngay') return base.add(step, 'day');
+      if (planDonViWatch === 'Tuan') return base.add(step * 7, 'day');
+      const raw = base.add(months, 'month');
+      const anchor = start.date();
+      if (base.date() === base.daysInMonth() && anchor > base.daysInMonth()) {
+        return raw.date(Math.min(anchor, raw.daysInMonth()));
+      }
+      return raw;
+    };
+
+    if (!editingPlan) {
+      return { date: start, basis: `Kỳ đầu tiên = ngày bắt đầu áp dụng` };
+    }
+    const cycleChanged =
+      editingPlan.donViChuKy !== planDonViWatch ||
+      editingPlan.giaTriChuKy !== Number(planGiaTriWatch) ||
+      !dayjs(editingPlan.ngayBatDauApDung).isSame(start, 'day');
+    const unitText = DonViChuKyLabelMap[planDonViWatch] || planDonViWatch;
+
+    if (editingPlan.ngayHoanThanhGanNhat) {
+      const last = dayjs(editingPlan.ngayHoanThanhGanNhat).startOf('day');
+      if (!cycleChanged) {
+        return {
+          date: dayjs(editingPlan.ngayDenHanTiepTheo),
+          basis: `Hệ thống đã tính khi đóng lệnh kỳ trước (hoàn thành gần nhất ${last.format('DD/MM/YYYY')})`,
+        };
+      }
+      const next = addCycle(last);
+      return {
+        date: next.isBefore(start) ? start : next,
+        basis: `= Hoàn thành gần nhất ${last.format('DD/MM/YYYY')} + ${planGiaTriWatch} ${unitText.toLowerCase()}`,
+      };
+    }
+    if (!dayjs(editingPlan.ngayBatDauApDung).isSame(start, 'day')) {
+      return { date: start, basis: 'Chưa từng thực hiện → = ngày bắt đầu áp dụng mới' };
+    }
+    return {
+      date: dayjs(editingPlan.ngayDenHanTiepTheo),
+      basis: 'Chưa từng thực hiện → giữ kỳ đầu tiên theo ngày bắt đầu áp dụng',
+    };
+  }, [editingPlan, planDonViWatch, planGiaTriWatch, planNgayBatDauWatch]);
+  const assignStartWatch = Form.useWatch('khungGioBatDau', assignForm) as
+    | Dayjs
+    | undefined;
+  const assignEndWatch = Form.useWatch('khungGioKetThuc', assignForm) as
+    | Dayjs
+    | undefined;
   const [assignChenNgang, setAssignChenNgang] = useState<boolean>(false);
   const [assignSubmitting, setAssignSubmitting] = useState<boolean>(false);
 
@@ -726,11 +792,31 @@ export const MaintenanceView: React.FC = () => {
     }
   };
 
+  const getDefaultShiftWindow = (base?: Dayjs): [Dayjs, Dayjs] => {
+    const now = (base ?? dayjs()).second(0).millisecond(0);
+    const minOfDay = now.hour() * 60 + now.minute();
+    if (minOfDay < 360) {
+      return minOfDay + 120 <= 360
+        ? [now, now.add(2, 'hour')]
+        : [now.hour(6).minute(0), now.hour(8).minute(0)];
+    }
+    if (minOfDay < 840) {
+      return minOfDay + 120 <= 840
+        ? [now, now.add(2, 'hour')]
+        : [now.hour(14).minute(0), now.hour(16).minute(0)];
+    }
+    if (minOfDay < 1320) {
+      return minOfDay + 120 <= 1320
+        ? [now, now.add(2, 'hour')]
+        : [now.hour(22).minute(0), now.add(1, 'day').hour(0).minute(0)];
+    }
+    return [now, now.add(2, 'hour')];
+  };
+
   const handleOpenCreateWoFromReq = (yc: YeuCauBaoTriDto) => {
     setCreateWoSourceReq(yc);
     createWoForm.resetFields();
-    const start = dayjs();
-    const end = start.add(2, 'hour');
+    const [start, end] = getDefaultShiftWindow();
     createWoForm.setFieldsValue({
       noiDungCongViec: `Khắc phục sự cố ${yc.tenThietBi}: ${yc.moTaTrieuChung}`,
       thoiGianDuKienBatDau: start,
@@ -860,7 +946,6 @@ export const MaintenanceView: React.FC = () => {
         soNgaySinhLenhTruoc: item.soNgaySinhLenhTruoc,
         thoiGianDuKienPhut: item.thoiGianDuKienPhut,
         ngayBatDauApDung: dayjs(item.ngayBatDauApDung),
-        ngayDenHanTiepTheo: dayjs(item.ngayDenHanTiepTheo),
         trangThaiKeHoach: item.trangThaiKeHoach,
         moTa: item.moTa || '',
       });
@@ -880,7 +965,6 @@ export const MaintenanceView: React.FC = () => {
         soNgaySinhLenhTruoc: 3,
         thoiGianDuKienPhut: 60,
         ngayBatDauApDung: dayjs(),
-        ngayDenHanTiepTheo: dayjs().add(7, 'day'),
         trangThaiKeHoach: 'DangApDung',
       });
     }
@@ -910,9 +994,8 @@ export const MaintenanceView: React.FC = () => {
         soNgaySinhLenhTruoc: Number(values.soNgaySinhLenhTruoc || 0),
         thoiGianDuKienPhut: Number(values.thoiGianDuKienPhut || 60),
         ngayBatDauApDung: values.ngayBatDauApDung.format('YYYY-MM-DD'),
-        ngayDenHanTiepTheo: values.ngayDenHanTiepTheo
-          ? values.ngayDenHanTiepTheo.format('YYYY-MM-DD')
-          : null,
+        // Ngày đến hạn tiếp theo do backend tự tính theo chu kỳ, không gửi giá trị nhập tay
+        ngayDenHanTiepTheo: null,
         trangThaiKeHoach: values.trangThaiKeHoach,
         moTa: values.moTa?.trim() || null,
       };
@@ -1031,6 +1114,153 @@ export const MaintenanceView: React.FC = () => {
   }, [woDetail, currentNhanVienId]);
 
   const canActAsAssignedKtv = isAssignedToCurrentWo;
+
+  const isWithinShiftClient = (
+    ca?: string | null,
+    start?: Dayjs,
+    end?: Dayjs
+  ): boolean => {
+    if (!start || !end || !start.isBefore(end)) return false;
+    if (!ca) return true;
+    const sMin = start.hour() * 60 + start.minute();
+
+    // Chỉ cần giờ bắt đầu dự kiến nằm trong ca của KTV (>= giờ bắt đầu ca và trước giờ kết thúc ca);
+    // giờ kết thúc dự kiến phụ thuộc tiến độ sửa máy.
+    if (ca === 'Ca 1') return sMin >= 360 && sMin < 840;
+    if (ca === 'Ca 2') return sMin >= 840 && sMin < 1320;
+    if (ca === 'HanhChinh') return sMin >= 480 && sMin < 1020;
+    if (ca === 'Ca 3') return sMin >= 1320 || sMin < 360;
+    return true;
+  };
+
+  // Kiểm tra điều kiện KTV chỉ được bấm Bắt đầu khi đến giờ vào ca tối đa trước 15 phút
+  const ktvStartShiftGate = useMemo(() => {
+    if (!woDetail || !currentNhanVienId) {
+      return { canStartNow: true, reason: '' };
+    }
+    const myPc = woDetail.phanCong.find(
+      (p) =>
+        p.kyThuatVienId === currentNhanVienId &&
+        p.trangThaiPhanCong !== 'HuyDieuChuyen'
+    );
+    if (!myPc || !myPc.caLamViec) {
+      return { canStartNow: true, reason: '' };
+    }
+
+    const getShiftStart = (ca: string, anchor: Dayjs): Dayjs => {
+      const d = anchor.startOf('day');
+      if (ca === 'Ca 1') return d.add(6, 'hour');
+      if (ca === 'Ca 2') return d.add(14, 'hour');
+      if (ca === 'HanhChinh') return d.add(8, 'hour');
+      if (ca === 'Ca 3') {
+        return anchor.hour() < 6
+          ? d.subtract(1, 'day').add(22, 'hour')
+          : d.add(22, 'hour');
+      }
+      return d;
+    };
+
+    const now = dayjs();
+    const assignedStart = getShiftStart(myPc.caLamViec, dayjs(myPc.khungGioBatDau));
+    const todayStart = getShiftStart(myPc.caLamViec, now);
+    const effectiveShiftStart = assignedStart.isAfter(todayStart)
+      ? assignedStart
+      : todayStart;
+    const earliestAllowed = effectiveShiftStart.subtract(15, 'minute');
+
+    if (now.isBefore(earliestAllowed)) {
+      return {
+        canStartNow: false,
+        reason: `Chưa đến giờ vào ca (${getCaLamViecLabel(
+          myPc.caLamViec
+        )}): KTV chỉ được bấm Bắt đầu tối đa trước giờ vào ca 15 phút (từ ${earliestAllowed.format(
+          'HH:mm DD/MM/YYYY'
+        )}).`,
+      };
+    }
+    return { canStartNow: true, reason: '' };
+  }, [woDetail, currentNhanVienId]);
+
+  const assignKtvSelectOptions = useMemo(() => {
+    const woDevice = devices.find((d) => d.thietBiId === woDetail?.thietBiId);
+    const targetNhomId = woDevice?.nhomThietBiId;
+
+    const toOption = (k: ChuyenMonKtvDto, disabled = false) => {
+      const skills = k.nhomThietBi.map((n) => n.tenNhom).join(', ');
+      return {
+        value: k.nhanVienId,
+        disabled,
+        label: `${k.hoTen} (${k.nhanVienId}) | ${getCaLamViecLabel(
+          k.caLamViec
+        )} | Chuyên môn: ${skills || 'Chưa gán'}`,
+      };
+    };
+
+    const qualified: { value: string; label: string; disabled?: boolean }[] = [];
+    const others: { value: string; label: string; disabled?: boolean }[] = [];
+
+    ktvList.forEach((k) => {
+      const hasSkill =
+        !targetNhomId ||
+        k.nhomThietBi.some((n) => n.nhomThietBiId === targetNhomId);
+      const ready = k.trangThaiSanSang !== 'NghiPhep';
+      const inShift = isWithinShiftClient(
+        k.caLamViec,
+        assignStartWatch,
+        assignEndWatch
+      );
+      if (ready && hasSkill && inShift) {
+        qualified.push(toOption(k, false));
+      } else {
+        others.push(toOption(k, true));
+      }
+    });
+
+    const groups: {
+      label: string;
+      options: { value: string; label: string; disabled?: boolean }[];
+    }[] = [];
+    if (qualified.length > 0) {
+      groups.push({
+        label: `KTV khả dụng đúng chuyên môn & ca (${qualified.length})`,
+        options: qualified,
+      });
+    }
+    if (others.length > 0) {
+      groups.push({
+        label: `KTV ngoài ca / khác chuyên môn / nghỉ phép (Không thể chọn) (${others.length})`,
+        options: others,
+      });
+    }
+    return groups;
+  }, [ktvList, devices, woDetail?.thietBiId, assignStartWatch, assignEndWatch]);
+
+  // Nếu đã chọn KTV nhưng người dùng sửa lại Khung giờ bắt đầu/kết thúc nằm ngoài ca của KTV đó -> tự động bỏ chọn KTV
+  useEffect(() => {
+    const selectedKtvId = assignForm.getFieldValue('kyThuatVienId');
+    if (!selectedKtvId || !assignStartWatch || !assignEndWatch) return;
+    const ktv = ktvList.find((k) => k.nhanVienId === selectedKtvId);
+    if (!ktv) return;
+    const woDevice = devices.find((d) => d.thietBiId === woDetail?.thietBiId);
+    const targetNhomId = woDevice?.nhomThietBiId;
+    const hasSkill =
+      !targetNhomId ||
+      ktv.nhomThietBi.some((n) => n.nhomThietBiId === targetNhomId);
+    const ready = ktv.trangThaiSanSang !== 'NghiPhep';
+    const inShift = isWithinShiftClient(
+      ktv.caLamViec,
+      assignStartWatch,
+      assignEndWatch
+    );
+    if (!ready || !hasSkill || !inShift) {
+      assignForm.setFieldValue('kyThuatVienId', undefined);
+      message.warning(
+        `Đã bỏ chọn KTV ${ktv.hoTen} do khung giờ bắt đầu (${assignStartWatch.format(
+          'HH:mm'
+        )}) không nằm trong ca làm việc (${getCaLamViecLabel(ktv.caLamViec)}).`
+      );
+    }
+  }, [assignStartWatch, assignEndWatch, ktvList, devices, woDetail?.thietBiId]);
 
   const woStats = useMemo(() => {
     return {
@@ -1176,15 +1406,21 @@ export const MaintenanceView: React.FC = () => {
           });
           setCkInputValues(map);
         } else {
-          // Nếu là Lệnh bảo trì sự cố -> khởi tạo form Báo cáo sự cố
+          // Nếu là Lệnh bảo trì sự cố -> khởi tạo form Báo cáo sự cố:
+          // - Thời điểm bắt đầu công việc = thời điểm KTV bấm nhận lệnh (thoiDiemThucTeBatDau)
+          // - Thời điểm khôi phục vận hành = thời điểm KTV bấm hoàn thành công việc (thoiDiemThucTeKetThuc)
           const bc = w.baoCaoSuCo;
           const coDung = bc ? bc.coDungMay : true;
-          const startDt = bc?.thoiDiemXayRa
-            ? dayjs(bc.thoiDiemXayRa)
-            : dayjs(w.thoiDiemThucTeBatDau || w.thoiGianDuKienBatDau);
-          const endDt = bc?.thoiDiemKhoiPhuc
-            ? dayjs(bc.thoiDiemKhoiPhuc)
-            : dayjs(w.thoiDiemThucTeKetThuc || dayjs());
+          const startDt = w.thoiDiemThucTeBatDau
+            ? dayjs(w.thoiDiemThucTeBatDau)
+            : bc?.thoiDiemXayRa
+              ? dayjs(bc.thoiDiemXayRa)
+              : dayjs(w.thoiGianDuKienBatDau);
+          const endDt = w.thoiDiemThucTeKetThuc
+            ? dayjs(w.thoiDiemThucTeKetThuc)
+            : bc?.thoiDiemKhoiPhuc
+              ? dayjs(bc.thoiDiemKhoiPhuc)
+              : dayjs();
           setIncCoDungMay(coDung);
           setIncStartTime(startDt);
           setIncEndTime(endDt);
@@ -1298,22 +1534,6 @@ export const MaintenanceView: React.FC = () => {
 
   const handleOpenFinishModal = () => {
     if (!woDetail) return;
-    const hoursMap: Record<number, number> = {};
-    woDetail.phanCong.forEach((p) => {
-      if (p.trangThaiPhanCong !== 'HuyDieuChuyen') {
-        const diffHours = Math.max(
-          0.5,
-          Number(
-            dayjs(p.khungGioKetThuc)
-              .diff(dayjs(p.khungGioBatDau), 'hour', true)
-              .toFixed(2)
-          )
-        );
-        hoursMap[p.phanCongId] =
-          p.soGioCongThucTe > 0 ? p.soGioCongThucTe : diffHours;
-      }
-    });
-    setFinishHoursMap(hoursMap);
     setFinishModalOpen(true);
   };
 
@@ -1321,16 +1541,11 @@ export const MaintenanceView: React.FC = () => {
     if (!woDetail) return;
     setFinishSubmitting(true);
     try {
-      const gioCongKtv = Object.entries(finishHoursMap).map(([pcId, hrs]) => ({
-        phanCongId: Number(pcId),
-        soGioCongThucTe: Number(hrs || 0),
-      }));
-      const res = await maintenanceApi.ketThucLenh(woDetail.lenhBaoTriId, {
-        gioCongKtv,
-      });
+      const res = await maintenanceApi.ketThucLenh(woDetail.lenhBaoTriId, {});
       if (res.success) {
         message.success(
-          res.message || 'Đã kết thúc thực hiện công việc và ghi nhận giờ công kỹ thuật viên.'
+          res.message ||
+            'Đã xác nhận hoàn thành công việc; hệ thống tự động chốt giờ công thực tế.'
         );
         setFinishModalOpen(false);
         await refreshWoDetail(woDetail.lenhBaoTriId);
@@ -1379,6 +1594,24 @@ export const MaintenanceView: React.FC = () => {
     lyDoTamDung?: string;
   }) => {
     if (!woDetail) return;
+    const selectedKtv = ktvList.find((k) => k.nhanVienId === values.kyThuatVienId);
+    if (
+      selectedKtv &&
+      !isWithinShiftClient(
+        selectedKtv.caLamViec,
+        values.khungGioBatDau,
+        values.khungGioKetThuc
+      )
+    ) {
+      message.error(
+        `Khung giờ bắt đầu (${values.khungGioBatDau.format(
+          'HH:mm'
+        )}) không nằm trong ca làm việc (${getCaLamViecLabel(
+          selectedKtv.caLamViec
+        )}) của KTV ${selectedKtv.hoTen}.`
+      );
+      return;
+    }
     setAssignSubmitting(true);
     try {
       const res = await maintenanceApi.phanCongKtv(woDetail.lenhBaoTriId, {
@@ -3781,10 +4014,22 @@ export const MaintenanceView: React.FC = () => {
             </Col>
             <Col xs={24} sm={8}>
               <Form.Item
-                name="ngayDenHanTiepTheo"
-                label="Ngày đến hạn tiếp theo"
+                label="Ngày đến hạn tiếp theo (hệ thống tự tính)"
+                tooltip="Không cho nhập tay. Hệ thống tính = Ngày hoàn thành gần nhất + Chu kỳ (kỳ đầu tiên = Ngày bắt đầu áp dụng) và tự cập nhật sau mỗi lần đóng lệnh PM."
+                extra={
+                  planNextDuePreview ? (
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      {planNextDuePreview.basis}
+                    </Text>
+                  ) : null
+                }
               >
-                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
+                <DatePicker
+                  format="DD/MM/YYYY"
+                  style={{ width: '100%' }}
+                  value={planNextDuePreview?.date ?? null}
+                  disabled
+                />
               </Form.Item>
             </Col>
             <Col xs={24} sm={8}>
@@ -4044,14 +4289,29 @@ export const MaintenanceView: React.FC = () => {
                   {canExecuteWo &&
                     canActAsAssignedKtv &&
                     ['MoiTao', 'DaPhanCong'].includes(woDetail.trangThaiLenh) && (
-                      <Button
-                        type="primary"
-                        icon={<PlayCircleOutlined />}
-                        style={{ backgroundColor: '#008080', borderColor: '#008080' }}
-                        onClick={handleStartWo}
+                      <Tooltip
+                        title={
+                          !ktvStartShiftGate.canStartNow
+                            ? ktvStartShiftGate.reason
+                            : 'Bắt đầu thực hiện công việc khi đã vào ca làm việc (tối đa trước giờ vào ca 15 phút)'
+                        }
                       >
-                        Bắt đầu thực hiện
-                      </Button>
+                        <span>
+                          <Button
+                            type="primary"
+                            icon={<PlayCircleOutlined />}
+                            disabled={!ktvStartShiftGate.canStartNow}
+                            style={
+                              ktvStartShiftGate.canStartNow
+                                ? { backgroundColor: '#008080', borderColor: '#008080' }
+                                : undefined
+                            }
+                            onClick={handleStartWo}
+                          >
+                            Bắt đầu thực hiện
+                          </Button>
+                        </span>
+                      </Tooltip>
                     )}
 
                   {canExecuteWo &&
@@ -4086,7 +4346,7 @@ export const MaintenanceView: React.FC = () => {
                         icon={<CheckCircleOutlined />}
                         onClick={handleOpenFinishModal}
                       >
-                        Hoàn thành & Chốt giờ công
+                        Hoàn thành công việc
                       </Button>
                     )}
 
@@ -4125,6 +4385,17 @@ export const MaintenanceView: React.FC = () => {
                   message={`Ghi chú tạm dừng / điều chuyển: ${woDetail.lyDoTamDung}`}
                 />
               )}
+              {canExecuteWo &&
+                canActAsAssignedKtv &&
+                ['MoiTao', 'DaPhanCong'].includes(woDetail.trangThaiLenh) &&
+                !ktvStartShiftGate.canStartNow && (
+                  <Alert
+                    type="info"
+                    showIcon
+                    style={{ marginTop: 10 }}
+                    message={ktvStartShiftGate.reason}
+                  />
+                )}
             </Card>
 
             {/* Các Tab nghiệp vụ bên trong Lệnh bảo trì */}
@@ -4176,17 +4447,7 @@ export const MaintenanceView: React.FC = () => {
                                       showSearch
                                       optionFilterProp="label"
                                       placeholder="-- Chọn KTV theo chuyên môn & ca --"
-                                      options={ktvList.map((k) => {
-                                        const skills = k.nhomThietBi
-                                          .map((n) => n.tenNhom)
-                                          .join(', ');
-                                        return {
-                                          value: k.nhanVienId,
-                                          label: `${k.hoTen} (${k.nhanVienId}) | ${getCaLamViecLabel(
-                                            k.caLamViec
-                                          )} | Chuyên môn: ${skills || 'Chưa gán'}`,
-                                        };
-                                      })}
+                                      options={assignKtvSelectOptions}
                                     />
                                   </Form.Item>
                                 </Col>
@@ -4719,11 +4980,12 @@ export const MaintenanceView: React.FC = () => {
                               <Col xs={24} sm={6}>
                                 <Form.Item
                                   name="thoiDiemXayRa"
-                                  label="Thời điểm xảy ra sự cố"
+                                  label="Thời điểm bắt đầu công việc"
+                                  tooltip="Tự động ghi nhận theo thời điểm Kỹ thuật viên bấm nhận lệnh / bắt đầu công việc."
                                   rules={[
                                     {
                                       required: true,
-                                      message: 'Chọn thời điểm xảy ra!',
+                                      message: 'Chưa có thời điểm bắt đầu công việc!',
                                     },
                                   ]}
                                 >
@@ -4731,6 +4993,7 @@ export const MaintenanceView: React.FC = () => {
                                     showTime
                                     format="DD/MM/YYYY HH:mm"
                                     style={{ width: '100%' }}
+                                    disabled={Boolean(woDetail.thoiDiemThucTeBatDau)}
                                     onChange={(d) => setIncStartTime(d)}
                                   />
                                 </Form.Item>
@@ -4739,10 +5002,18 @@ export const MaintenanceView: React.FC = () => {
                                 <Form.Item
                                   name="thoiDiemKhoiPhuc"
                                   label="Thời điểm khôi phục vận hành"
+                                  tooltip="Tương đương với thời điểm Kỹ thuật viên bấm Hoàn thành công việc."
+                                  extra={
+                                    !woDetail.thoiDiemThucTeKetThuc ? (
+                                      <Text type="secondary" style={{ fontSize: 11 }}>
+                                        Tự động chốt khi bấm Hoàn thành công việc
+                                      </Text>
+                                    ) : null
+                                  }
                                   rules={[
                                     {
                                       required: true,
-                                      message: 'Chọn thời điểm khôi phục!',
+                                      message: 'Chưa có thời điểm khôi phục!',
                                     },
                                   ]}
                                 >
@@ -4750,6 +5021,7 @@ export const MaintenanceView: React.FC = () => {
                                     showTime
                                     format="DD/MM/YYYY HH:mm"
                                     style={{ width: '100%' }}
+                                    disabled
                                     onChange={(d) => setIncEndTime(d)}
                                   />
                                 </Form.Item>
@@ -4765,7 +5037,7 @@ export const MaintenanceView: React.FC = () => {
                                   }}
                                 >
                                   <div style={{ fontSize: 12, color: '#cf1322' }}>
-                                    Tổng thời gian dừng máy (Tính động)
+                                    Thời gian xử lý & dừng máy
                                   </div>
                                   <div
                                     style={{
@@ -4868,13 +5140,14 @@ export const MaintenanceView: React.FC = () => {
                   ),
                   children: (
                     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-                      {canPlanParts &&
-                        !['DaNghiemThu', 'DaDong', 'DaHuy'].includes(
+                      {canDeclareParts &&
+                        canActAsAssignedKtv &&
+                        !['DaHoanThanh', 'DaNghiemThu', 'DaDong', 'DaHuy'].includes(
                           woDetail.trangThaiLenh
                         ) && (
                           <Card
                             size="small"
-                            title="Lập Phiếu Dự trù Phụ tùng theo Lệnh (Gợi ý từ định mức thiết bị & Đối chiếu tồn khả dụng)"
+                            title="Kỹ thuật viên Lập Phiếu Dự trù Phụ tùng cần sử dụng (Gợi ý từ định mức thiết bị & Đối chiếu tồn khả dụng)"
                             extra={
                               <Space>
                                 <Button
@@ -5142,7 +5415,10 @@ export const MaintenanceView: React.FC = () => {
                                     )}
 
                                   {canPlanParts &&
-                                    px.trangThaiPhieu === 'DaKhaiBaoThucDung' && (
+                                    px.trangThaiPhieu === 'DaKhaiBaoThucDung' &&
+                                    (['DaHoanThanh', 'DaNghiemThu'].includes(
+                                      woDetail.trangThaiLenh
+                                    ) ? (
                                       <Button
                                         size="small"
                                         type="primary"
@@ -5156,10 +5432,20 @@ export const MaintenanceView: React.FC = () => {
                                       >
                                         Xác nhận xuất dùng & Trừ tồn kho
                                       </Button>
-                                    )}
+                                    ) : (
+                                      <Tooltip title="Trưởng bộ phận bảo trì chỉ xác nhận xuất kho sau khi có thông tin kết thúc công việc từ Kỹ thuật viên.">
+                                        <Tag color="gold" style={{ margin: 0 }}>
+                                          Chờ KTV hoàn thành công việc để xác nhận xuất kho
+                                        </Tag>
+                                      </Tooltip>
+                                    ))}
 
-                                  {canPlanParts &&
-                                    px.trangThaiPhieu === 'DangDuTru' && (
+                                  {canDeclareParts &&
+                                    canActAsAssignedKtv &&
+                                    px.trangThaiPhieu === 'DangDuTru' &&
+                                    !['DaHoanThanh', 'DaNghiemThu', 'DaDong', 'DaHuy'].includes(
+                                      woDetail.trangThaiLenh
+                                    ) && (
                                       <Popconfirm
                                         title="Hủy phiếu dự trù này?"
                                         onConfirm={() =>
@@ -5476,6 +5762,12 @@ export const MaintenanceView: React.FC = () => {
         footer={null}
         destroyOnClose
       >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="Hệ thống tự động ghi nhận mốc thời gian tạm dừng và tính giờ công cho phiên làm việc hiện tại. KTV không cần (và không được) tự nhập số giờ công; đối với công việc nhiều ngày hãy nhấn 'Tiếp tục thực hiện' ở các ca tiếp theo."
+        />
         <Form form={pauseForm} layout="vertical" onFinish={handlePauseWo}>
           <Form.Item
             name="lyDoTamDung"
@@ -5484,7 +5776,7 @@ export const MaintenanceView: React.FC = () => {
           >
             <Input.TextArea
               rows={3}
-              placeholder="VD: Chờ phụ tùng thay thế / Nhường xử lý sự cố khẩn cấp..."
+              placeholder="VD: Chờ phụ tùng thay thế / Công việc kéo dài nhiều ngày tiếp tục vào ca sau..."
             />
           </Form.Item>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
@@ -5496,9 +5788,9 @@ export const MaintenanceView: React.FC = () => {
         </Form>
       </Modal>
 
-      {/* MODAL PHỤ 3D: KẾT THÚC CÔNG VIỆC & CHỐT GIỜ CÔNG KTV */}
+      {/* MODAL PHỤ 3D: XÁC NHẬN HOÀN THÀNH CÔNG VIỆC (GIỜ CÔNG TỰ ĐỘNG TÍNH) */}
       <Modal
-        title={`Hoàn thành Công việc & Ghi nhận Giờ công — ${
+        title={`Xác nhận Hoàn thành Công việc — ${
           woDetail?.lenhBaoTriId || ''
         }`}
         open={finishModalOpen}
@@ -5516,8 +5808,30 @@ export const MaintenanceView: React.FC = () => {
           <Alert
             type="info"
             showIcon
-            message="Xác nhận số giờ công thực tế của các kỹ thuật viên tham gia lệnh bảo trì trước khi chuyển sang bước nghiệm thu bàn giao."
+            message="Số giờ công thực tế của các kỹ thuật viên được hệ thống tự động tính theo thời gian làm việc thực tế (đã loại trừ các khoảng tạm dừng giữa các ca/ngày). KTV không được tự nhập giờ công."
           />
+          {woDetail?.thoiDiemThucTeBatDau && (
+            <div
+              style={{
+                padding: '8px 12px',
+                background: '#f8fafc',
+                borderRadius: 6,
+                border: '1px solid #e2e8f0',
+                fontSize: 13,
+              }}
+            >
+              <Text type="secondary">Bắt đầu thực tế:</Text>{' '}
+              <Text strong>
+                {dayjs(woDetail.thoiDiemThucTeBatDau).format('DD/MM/YYYY HH:mm')}
+              </Text>
+              {' · '}
+              <Text type="secondary">Trạng thái hiện tại:</Text>{' '}
+              <Tag color={woDetail.trangThaiLenh === 'TamDung' ? 'warning' : 'processing'}>
+                {TrangThaiLenhMetaMap[woDetail.trangThaiLenh]?.text ||
+                  woDetail.trangThaiLenh}
+              </Tag>
+            </div>
+          )}
           {(woDetail?.phanCong || [])
             .filter((p) => p.trangThaiPhanCong !== 'HuyDieuChuyen')
             .map((p) => (
@@ -5531,26 +5845,18 @@ export const MaintenanceView: React.FC = () => {
                   background: '#f8fafc',
                   borderRadius: 6,
                   border: '1px solid #e2e8f0',
+                  gap: 8,
                 }}
               >
                 <div>
                   <Text strong>{p.tenKyThuatVien}</Text> (
                   {VaiTroTrongLenhLabelMap[p.vaiTroTrongLenh] || p.vaiTroTrongLenh})
                 </div>
-                <InputNumber
-                  min={0}
-                  max={240}
-                  step={0.25}
-                  addonAfter="giờ công"
-                  style={{ width: 160 }}
-                  value={finishHoursMap[p.phanCongId] ?? 1}
-                  onChange={(v) =>
-                    setFinishHoursMap((prev) => ({
-                      ...prev,
-                      [p.phanCongId]: Number(v || 0),
-                    }))
-                  }
-                />
+                <Tag color="cyan" style={{ marginRight: 0 }}>
+                  {p.soGioCongThucTe > 0
+                    ? `Đã tích lũy: ${p.soGioCongThucTe} giờ (tự động chốt khi hoàn thành)`
+                    : 'Tự động tính bởi hệ thống'}
+                </Tag>
               </div>
             ))}
         </Space>

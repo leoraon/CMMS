@@ -19,65 +19,50 @@ public class NhanSuService(
     {
         var q = db.NHAN_VIEN.AsNoTracking()
             .Include(n => n.DonVi)
-            .Include(n => n.TaiKhoan)
+            .Include(n => n.TaiKhoan).ThenInclude(t => t!.VaiTro)
+            .Include(n => n.ChuyenMonKtvs)
             .AsQueryable();
 
-        if (!string.IsNullOrWhiteSpace(keyword))
-        {
-            var kw = keyword.Trim();
-            q = q.Where(n => n.NhanVienId.Contains(kw) || n.HoTen.Contains(kw) || n.Email.Contains(kw));
-        }
         if (!string.IsNullOrWhiteSpace(donViId)) q = q.Where(n => n.DonViId == donViId);
         if (!string.IsNullOrWhiteSpace(trangThai)) q = q.Where(n => n.TrangThai == trangThai);
 
-        var list = await q.OrderBy(n => n.NhanVienId)
-            .Select(n => new NhanVienDto
-            {
-                NhanVienId = n.NhanVienId,
-                HoTen = n.HoTen,
-                SoDienThoai = n.SoDienThoai,
-                Email = n.Email,
-                DonViId = n.DonViId,
-                TenDonVi = n.DonVi.TenDonVi,
-                ChucVu = n.ChucVu,
-                ChuyenNganh = n.ChuyenNganh,
-                BacTho = n.BacTho,
-                CaLamViec = n.CaLamViec,
-                TrangThaiSanSang = n.TrangThaiSanSang,
-                TrangThai = n.TrangThai,
-                CoTaiKhoan = n.TaiKhoan != null
-            })
-            .ToListAsync();
+        var entities = await q.OrderBy(n => n.NhanVienId).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(keyword))
+        {
+            entities = entities
+                .Where(n => TextSearchHelper.MatchesKeyword(
+                    keyword,
+                    n.NhanVienId,
+                    n.HoTen,
+                    n.Email,
+                    n.SoDienThoai,
+                    n.ChucVu,
+                    n.ChuyenNganh,
+                    n.DonVi?.TenDonVi))
+                .ToList();
+        }
+
+        var list = entities
+            .Select(n => MapNhanVien(n, n.DonVi.TenDonVi, n.TaiKhoan != null))
+            .ToList();
 
         return ApiResponse<List<NhanVienDto>>.Ok(list);
     }
 
     public async Task<ApiResponse<List<NhanVienDto>>> GetKyThuatViensAsync()
     {
-        var list = await db.NHAN_VIEN.AsNoTracking()
+        var entities = await db.NHAN_VIEN.AsNoTracking()
             .Include(n => n.DonVi)
-            .Include(n => n.TaiKhoan)
-            .Where(n => n.TrangThai == CmmsConstants.TrangThaiNhanVien.DangLamViec
-                     && (n.TaiKhoan != null && n.TaiKhoan.VaiTroId == CmmsConstants.VaiTroIds.KyThuatVien
-                         || n.ChuyenNganh != null && n.TrangThaiSanSang != null))
+            .Include(n => n.TaiKhoan).ThenInclude(t => t!.VaiTro)
+            .Include(n => n.ChuyenMonKtvs)
+            .Where(n => n.TrangThai == CmmsConstants.TrangThaiNhanVien.DangLamViec)
             .OrderBy(n => n.NhanVienId)
-            .Select(n => new NhanVienDto
-            {
-                NhanVienId = n.NhanVienId,
-                HoTen = n.HoTen,
-                SoDienThoai = n.SoDienThoai,
-                Email = n.Email,
-                DonViId = n.DonViId,
-                TenDonVi = n.DonVi.TenDonVi,
-                ChucVu = n.ChucVu,
-                ChuyenNganh = n.ChuyenNganh,
-                BacTho = n.BacTho,
-                CaLamViec = n.CaLamViec,
-                TrangThaiSanSang = n.TrangThaiSanSang,
-                TrangThai = n.TrangThai,
-                CoTaiKhoan = n.TaiKhoan != null
-            })
             .ToListAsync();
+
+        var list = entities
+            .Where(IsMaintenanceTechnician)
+            .Select(n => MapNhanVien(n, n.DonVi.TenDonVi, n.TaiKhoan != null))
+            .ToList();
 
         return ApiResponse<List<NhanVienDto>>.Ok(list);
     }
@@ -378,6 +363,19 @@ public class NhanSuService(
             && p.TrangThaiPhanCong == CmmsConstants.TrangThaiPhanCong.DangLam
             && p.LenhBaoTri.TrangThaiLenh == CmmsConstants.TrangThaiLenh.DangThucHien);
 
+    private static bool IsMaintenanceTechnician(NHAN_VIEN n)
+    {
+        if (n.TaiKhoan != null)
+            return n.TaiKhoan.VaiTroId == CmmsConstants.VaiTroIds.KyThuatVien;
+
+        if (n.ChuyenMonKtvs is { Count: > 0 })
+            return true;
+
+        var cv = (n.ChucVu ?? string.Empty).Trim();
+        return cv.StartsWith("KTV", StringComparison.OrdinalIgnoreCase)
+            || cv.Contains("Kỹ thuật viên bảo trì", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static NhanVienDto MapNhanVien(NHAN_VIEN n, string tenDonVi, bool coTaiKhoan) => new()
     {
         NhanVienId = n.NhanVienId,
@@ -392,6 +390,9 @@ public class NhanSuService(
         CaLamViec = n.CaLamViec,
         TrangThaiSanSang = n.TrangThaiSanSang,
         TrangThai = n.TrangThai,
-        CoTaiKhoan = coTaiKhoan
+        CoTaiKhoan = coTaiKhoan,
+        LaKyThuatVien = IsMaintenanceTechnician(n),
+        VaiTroId = n.TaiKhoan?.VaiTroId,
+        TenVaiTro = n.TaiKhoan?.VaiTro?.TenVaiTro
     };
 }

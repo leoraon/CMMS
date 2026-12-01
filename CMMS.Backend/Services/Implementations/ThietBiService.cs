@@ -27,17 +27,27 @@ public class ThietBiService(
             .Include(t => t.BoPhanQuanLy)
             .AsQueryable();
 
-        if (!string.IsNullOrWhiteSpace(keyword))
-        {
-            var kw = keyword.Trim();
-            q = q.Where(t => t.ThietBiId.Contains(kw) || t.TenThietBi.Contains(kw) || t.Serial.Contains(kw) || t.Model.Contains(kw));
-        }
-        if (!string.IsNullOrWhiteSpace(viTriId)) q = q.Where(t => t.ViTriLapDatId == viTriId);
+        if (!string.IsNullOrWhiteSpace(viTriId)) q = q.Where(t => t.ViTriLapDatId == viTriId || t.ViTriLapDat.DonViChaId == viTriId);
         if (!string.IsNullOrWhiteSpace(boPhanId)) q = q.Where(t => t.BoPhanQuanLyId == boPhanId);
         if (!string.IsNullOrWhiteSpace(nhomId)) q = q.Where(t => t.NhomThietBiId == nhomId);
         if (!string.IsNullOrWhiteSpace(trangThai)) q = q.Where(t => t.TrangThaiVanHanh == trangThai);
 
         var items = await q.OrderBy(t => t.ThietBiChaId != null).ThenBy(t => t.ThietBiId).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(keyword))
+        {
+            items = items
+                .Where(t => TextSearchHelper.MatchesKeyword(
+                    keyword,
+                    t.ThietBiId,
+                    t.TenThietBi,
+                    t.Model,
+                    t.Serial,
+                    t.NhaSanXuat,
+                    t.NhomThietBi?.TenNhom,
+                    t.ViTriLapDat?.TenDonVi,
+                    t.ThietBiCha?.TenThietBi))
+                .ToList();
+        }
         return ApiResponse<List<ThietBiListDto>>.Ok(items.Select(MapDto).ToList());
     }
 

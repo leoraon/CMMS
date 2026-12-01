@@ -76,6 +76,7 @@ public class LenhBaoTriService(
             YeuCauId = l.YeuCauId,
             MaLoiSoBoId = l.YeuCau?.MaLoiId,
             TenLoaiSuCoSoBo = l.YeuCau?.MaLoi?.TenLoaiSuCo,
+            ThoiDiemBaoHong = l.YeuCau?.ThoiDiemGui,
             KeHoachId = l.KeHoachId,
             NoiDungCongViec = l.NoiDungCongViec,
             MucUuTienId = l.MucUuTienId,
@@ -238,16 +239,58 @@ public class LenhBaoTriService(
         return ApiResponse<LenhBaoTriDto>.Ok(MapDto(lenh, LocalNow), "Đã dời lịch lệnh bảo trì.", warnings);
     }
 
-    public async Task<ApiResponse<List<ChuyenMonKtvDto>>> GetHoSoKtvAsync()
+    public async Task<ApiResponse<List<ChuyenMonKtvDto>>> GetHoSoKtvAsync(
+        string? thietBiId = null, DateTime? tuGio = null, DateTime? denGio = null)
     {
-        var ktvs = await db.NHAN_VIEN.AsNoTracking()
+        string? targetNhomId = null;
+        if (!string.IsNullOrWhiteSpace(thietBiId))
+        {
+            var tbKey = thietBiId.Trim();
+            targetNhomId = await db.THIET_BI.AsNoTracking()
+                .Where(t => t.ThietBiId == tbKey)
+                .Select(t => t.NhomThietBiId)
+                .FirstOrDefaultAsync();
+            if (targetNhomId == null)
+                return ApiResponse<List<ChuyenMonKtvDto>>.Fail($"Không tìm thấy thiết bị '{tbKey}'.");
+        }
+
+        if (tuGio.HasValue != denGio.HasValue || (tuGio.HasValue && tuGio.Value >= denGio!.Value))
+            return ApiResponse<List<ChuyenMonKtvDto>>.Fail("Khoảng thời gian lọc KTV khả dụng không hợp lệ.");
+
+        bool filterAvailableOnly = targetNhomId != null || tuGio.HasValue;
+
+        var query = db.NHAN_VIEN.AsNoTracking()
             .Include(n => n.TaiKhoan)
             .Include(n => n.ChuyenMonKtvs).ThenInclude(c => c.NhomThietBi)
             .Where(n => n.TrangThai == CmmsConstants.TrangThaiNhanVien.DangLamViec
                      && (n.TaiKhoan != null && n.TaiKhoan.VaiTroId == CmmsConstants.VaiTroIds.KyThuatVien
-                         || n.ChuyenMonKtvs.Any()))
-            .OrderBy(n => n.NhanVienId)
-            .ToListAsync();
+                         || n.ChuyenMonKtvs.Any()));
+
+        if (filterAvailableOnly)
+            query = query.Where(n => n.TrangThaiSanSang != CmmsConstants.TrangThaiSanSang.NghiPhep);
+
+        if (targetNhomId != null)
+            query = query.Where(n => n.ChuyenMonKtvs.Any(c => c.NhomThietBiId == targetNhomId));
+
+        var ktvs = await query.OrderBy(n => n.NhanVienId).ToListAsync();
+
+        if (tuGio.HasValue && denGio.HasValue)
+        {
+            var start = tuGio.Value;
+            var end = denGio.Value;
+            var busyKtvIds = await db.PHAN_CONG_KTV.AsNoTracking()
+                .Where(p => (p.TrangThaiPhanCong == CmmsConstants.TrangThaiPhanCong.DaGiao
+                             || p.TrangThaiPhanCong == CmmsConstants.TrangThaiPhanCong.DangLam)
+                         && p.KhungGioBatDau < end
+                         && start < p.KhungGioKetThuc)
+                .Select(p => p.KyThuatVienId)
+                .Distinct()
+                .ToHashSetAsync();
+
+            ktvs = ktvs
+                .Where(n => IsWithinShift(n.CaLamViec, start, end) && !busyKtvIds.Contains(n.NhanVienId))
+                .ToList();
+        }
 
         var result = ktvs.Select(n => new ChuyenMonKtvDto
         {
@@ -383,10 +426,12 @@ public class LenhBaoTriService(
                 return ApiResponse<PhanCongKtvDto>.Fail($"KTV '{ktv.HoTen}' đang thực hiện trực tiếp lệnh '{otherRunning}', không thể gán trạng thái DangLam đồng thời.");
         }
 
+        var now = LocalNow;
         using var tx = await db.Database.BeginTransactionAsync();
         try
         {
             var preemptedWoIds = new List<string>();
+            var pausedRunningWoLogs = new List<(string WoId, string Reason)>();
             if (overlapList.Count > 0)
             {
                 if (lenh.MucUuTienId != 1 || !req.ChoPhepChenNgang)
@@ -402,6 +447,24 @@ public class LenhBaoTriService(
                 if (urgentConflict != null)
                     return ApiResponse<PhanCongKtvDto>.Fail($"Không thể chen ngang lệnh cùng mức Khẩn cấp ({urgentConflict.LenhBaoTriId}).");
 
+                var runningPreemptedWos = overlapList
+                    .Where(pcCu => pcCu.LenhBaoTri.TrangThaiLenh == CmmsConstants.TrangThaiLenh.DangThucHien)
+                    .Select(pcCu => pcCu.LenhBaoTri)
+                    .DistinctBy(w => w.LenhBaoTriId)
+                    .ToList();
+
+                foreach (var oldRunningWo in runningPreemptedWos)
+                {
+                    var segStart = await GetLastActiveSegmentStartAsync(
+                        oldRunningWo.LenhBaoTriId,
+                        oldRunningWo.ThoiDiemThucTeBatDau ?? now);
+                    var runningAssignments = await db.PHAN_CONG_KTV
+                        .Where(p => p.LenhBaoTriId == oldRunningWo.LenhBaoTriId
+                                 && p.TrangThaiPhanCong == CmmsConstants.TrangThaiPhanCong.DangLam)
+                        .ToListAsync();
+                    AccumulateActiveSegmentHours(runningAssignments, segStart, now);
+                }
+
                 foreach (var pcCu in overlapList)
                 {
                     pcCu.TrangThaiPhanCong = CmmsConstants.TrangThaiPhanCong.HuyDieuChuyen;
@@ -410,6 +473,7 @@ public class LenhBaoTriService(
                     {
                         pcCu.LenhBaoTri.TrangThaiLenh = CmmsConstants.TrangThaiLenh.TamDung;
                         pcCu.LenhBaoTri.LyDoTamDung = req.LyDoTamDung.Trim();
+                        pausedRunningWoLogs.Add((pcCu.LenhBaoTriId, pcCu.LenhBaoTri.LyDoTamDung));
                     }
                 }
             }
@@ -419,7 +483,7 @@ public class LenhBaoTriService(
                 LenhBaoTriId = lenhBaoTriId,
                 KyThuatVienId = req.KyThuatVienId,
                 NguoiPhanCongId = nguoiPhanCongId,
-                ThoiDiemPhanCong = LocalNow,
+                ThoiDiemPhanCong = now,
                 KhungGioBatDau = req.KhungGioBatDau,
                 KhungGioKetThuc = req.KhungGioKetThuc,
                 VaiTroTrongLenh = vaiTro,
@@ -434,6 +498,15 @@ public class LenhBaoTriService(
                 lenh.TrangThaiLenh = CmmsConstants.TrangThaiLenh.DaPhanCong;
 
             await db.SaveChangesAsync();
+
+            foreach (var (oldWoId, pauseReason) in pausedRunningWoLogs.DistinctBy(x => x.WoId))
+            {
+                await audit.WriteAsync(
+                    null,
+                    CmmsConstants.LoaiThaoTacLog.DieuPhoiThucHienLenh,
+                    oldWoId,
+                    $"[WO_PAUSE] Tạm dừng lệnh bảo trì {oldWoId} do điều chuyển khẩn cấp: {pauseReason}");
+            }
 
             foreach (var oldWoId in preemptedWoIds.Distinct())
             {
@@ -503,7 +576,7 @@ public class LenhBaoTriService(
         return ApiResponse<bool>.Ok(true, "Đã gỡ phân công kỹ thuật viên.");
     }
 
-    public async Task<ApiResponse<bool>> BatDauLenhAsync(string lenhBaoTriId, string actorNhanVienId)
+    public async Task<ApiResponse<bool>> BatDauLenhAsync(string lenhBaoTriId, string actorNhanVienId, int actorTaiKhoanId = 0)
     {
         var lenh = await db.LENH_BAO_TRI
             .Include(l => l.ThietBi)
@@ -547,11 +620,18 @@ public class LenhBaoTriService(
                 return ApiResponse<bool>.Fail($"KTV '{pc.KyThuatVien.HoTen}' đang thực hiện lệnh '{busyWo}', không thể bắt đầu lệnh này cùng lúc.");
         }
 
+        var now = LocalNow;
+        if (!CanStartShiftAt(actorAssignment.KyThuatVien.CaLamViec, actorAssignment.KhungGioBatDau, now, out var earliestAllowed))
+        {
+            return ApiResponse<bool>.Fail(
+                $"Chưa đến giờ vào ca làm việc ({actorAssignment.KyThuatVien.CaLamViec}): Kỹ thuật viên chỉ được bấm Bắt đầu tối đa trước giờ vào ca 15 phút (từ {earliestAllowed:HH:mm dd/MM/yyyy}).");
+        }
+
         using var tx = await db.Database.BeginTransactionAsync();
         try
         {
             lenh.TrangThaiLenh = CmmsConstants.TrangThaiLenh.DangThucHien;
-            lenh.ThoiDiemThucTeBatDau ??= LocalNow;
+            lenh.ThoiDiemThucTeBatDau ??= now;
 
             if (lenh.ThietBi.TrangThaiVanHanh != CmmsConstants.TrangThaiThietBi.NgungSuDung)
                 lenh.ThietBi.TrangThaiVanHanh = CmmsConstants.TrangThaiThietBi.DangBaoTri;
@@ -566,6 +646,11 @@ public class LenhBaoTriService(
             await db.SaveChangesAsync();
             await RefreshKtvReadinessAsync(ktvIds);
             await db.SaveChangesAsync();
+            await audit.WriteAsync(
+                actorTaiKhoanId > 0 ? actorTaiKhoanId : null,
+                CmmsConstants.LoaiThaoTacLog.DieuPhoiThucHienLenh,
+                lenhBaoTriId,
+                $"[WO_START] Bắt đầu thực hiện lệnh bảo trì {lenhBaoTriId} ({lenh.ThietBiId}).");
             await tx.CommitAsync();
             return ApiResponse<bool>.Ok(true, "Đã bắt đầu thực hiện lệnh bảo trì; thiết bị chuyển sang DangBaoTri.");
         }
@@ -576,9 +661,13 @@ public class LenhBaoTriService(
         }
     }
 
-    public async Task<ApiResponse<bool>> TamDungLenhAsync(string lenhBaoTriId, TamDungLenhReq req, string? actorNhanVienId = null)
+    public async Task<ApiResponse<bool>> TamDungLenhAsync(
+        string lenhBaoTriId, TamDungLenhReq req, string? actorNhanVienId = null, int actorTaiKhoanId = 0)
     {
-        var lenh = await db.LENH_BAO_TRI.Include(l => l.PhanCongKtvs).FirstOrDefaultAsync(l => l.LenhBaoTriId == lenhBaoTriId);
+        var lenh = await db.LENH_BAO_TRI
+            .Include(l => l.PhanCongKtvs)
+            .Include(l => l.BaoCaoSuCo)
+            .FirstOrDefaultAsync(l => l.LenhBaoTriId == lenhBaoTriId);
         if (lenh == null) return ApiResponse<bool>.Fail("Không tìm thấy lệnh bảo trì.");
         if (lenh.TrangThaiLenh != CmmsConstants.TrangThaiLenh.DangThucHien)
             return ApiResponse<bool>.Fail("Chỉ được tạm dừng lệnh đang thực hiện.");
@@ -595,15 +684,36 @@ public class LenhBaoTriService(
                 return ApiResponse<bool>.Fail("Bạn không phải là kỹ thuật viên đang được phân công thực hiện lệnh bảo trì này nên không thể tạm dừng.");
         }
 
-        lenh.TrangThaiLenh = CmmsConstants.TrangThaiLenh.TamDung;
-        lenh.LyDoTamDung = req.LyDoTamDung.Trim();
-        await db.SaveChangesAsync();
-        await RefreshKtvReadinessAsync(lenh.PhanCongKtvs.Select(p => p.KyThuatVienId));
-        await db.SaveChangesAsync();
-        return ApiResponse<bool>.Ok(true, "Đã tạm dừng lệnh bảo trì.");
+        var now = LocalNow;
+        var lastActiveStart = await GetLastActiveSegmentStartAsync(lenhBaoTriId, lenh.ThoiDiemThucTeBatDau ?? now);
+
+        using var tx = await db.Database.BeginTransactionAsync();
+        try
+        {
+            AccumulateActiveSegmentHours(lenh.PhanCongKtvs, lastActiveStart, now);
+
+            lenh.TrangThaiLenh = CmmsConstants.TrangThaiLenh.TamDung;
+            lenh.LyDoTamDung = req.LyDoTamDung.Trim();
+            await db.SaveChangesAsync();
+            await RefreshKtvReadinessAsync(lenh.PhanCongKtvs.Select(p => p.KyThuatVienId));
+            await db.SaveChangesAsync();
+            await audit.WriteAsync(
+                actorTaiKhoanId > 0 ? actorTaiKhoanId : null,
+                CmmsConstants.LoaiThaoTacLog.DieuPhoiThucHienLenh,
+                lenhBaoTriId,
+                $"[WO_PAUSE] Tạm dừng lệnh bảo trì {lenhBaoTriId}: {lenh.LyDoTamDung}");
+            await tx.CommitAsync();
+            return ApiResponse<bool>.Ok(true, "Đã tạm dừng lệnh bảo trì và tự động ghi nhận giờ công phiên làm việc hiện tại.");
+        }
+        catch (Exception ex)
+        {
+            await tx.RollbackAsync();
+            return ApiResponse<bool>.Fail($"Lỗi tạm dừng lệnh: {ex.Message}");
+        }
     }
 
-    public async Task<ApiResponse<bool>> TiepTucLenhAsync(string lenhBaoTriId, string? actorNhanVienId = null)
+    public async Task<ApiResponse<bool>> TiepTucLenhAsync(
+        string lenhBaoTriId, string? actorNhanVienId = null, int actorTaiKhoanId = 0)
     {
         var lenh = await db.LENH_BAO_TRI
             .Include(l => l.ThietBi)
@@ -646,22 +756,44 @@ public class LenhBaoTriService(
                 return ApiResponse<bool>.Fail($"KTV '{pc.KyThuatVien.HoTen}' đang thực hiện lệnh '{busyWo}', chưa thể tiếp tục lệnh này.");
         }
 
-        foreach (var pc in activeAssignments.Where(p => p.TrangThaiPhanCong == CmmsConstants.TrangThaiPhanCong.DaGiao))
-            pc.TrangThaiPhanCong = CmmsConstants.TrangThaiPhanCong.DangLam;
+        using var tx = await db.Database.BeginTransactionAsync();
+        try
+        {
+            foreach (var pc in activeAssignments.Where(p => p.TrangThaiPhanCong == CmmsConstants.TrangThaiPhanCong.DaGiao))
+                pc.TrangThaiPhanCong = CmmsConstants.TrangThaiPhanCong.DangLam;
 
-        lenh.TrangThaiLenh = CmmsConstants.TrangThaiLenh.DangThucHien;
-        if (lenh.ThietBi.TrangThaiVanHanh != CmmsConstants.TrangThaiThietBi.NgungSuDung)
-            lenh.ThietBi.TrangThaiVanHanh = CmmsConstants.TrangThaiThietBi.DangBaoTri;
+            lenh.TrangThaiLenh = CmmsConstants.TrangThaiLenh.DangThucHien;
+            if (lenh.ThietBi.TrangThaiVanHanh != CmmsConstants.TrangThaiThietBi.NgungSuDung)
+                lenh.ThietBi.TrangThaiVanHanh = CmmsConstants.TrangThaiThietBi.DangBaoTri;
 
-        await db.SaveChangesAsync();
-        await RefreshKtvReadinessAsync(activeAssignments.Select(p => p.KyThuatVienId));
-        await db.SaveChangesAsync();
-        return ApiResponse<bool>.Ok(true, "Đã tiếp tục thực hiện lệnh bảo trì.");
+            await db.SaveChangesAsync();
+            await RefreshKtvReadinessAsync(activeAssignments.Select(p => p.KyThuatVienId));
+            await db.SaveChangesAsync();
+            await audit.WriteAsync(
+                actorTaiKhoanId > 0 ? actorTaiKhoanId : null,
+                CmmsConstants.LoaiThaoTacLog.DieuPhoiThucHienLenh,
+                lenhBaoTriId,
+                $"[WO_RESUME] Tiếp tục thực hiện lệnh bảo trì {lenhBaoTriId}.");
+            await tx.CommitAsync();
+            return ApiResponse<bool>.Ok(true, "Đã tiếp tục thực hiện lệnh bảo trì.");
+        }
+        catch (Exception ex)
+        {
+            await tx.RollbackAsync();
+            return ApiResponse<bool>.Fail($"Lỗi tiếp tục lệnh: {ex.Message}");
+        }
     }
 
-    public async Task<ApiResponse<bool>> KetThucLenhAsync(string lenhBaoTriId, KetThucLenhReq req, string? actorNhanVienId = null)
+    public async Task<ApiResponse<bool>> KetThucLenhAsync(
+        string lenhBaoTriId, KetThucLenhReq req, string? actorNhanVienId = null, int actorTaiKhoanId = 0)
     {
-        var lenh = await db.LENH_BAO_TRI.Include(l => l.PhanCongKtvs).FirstOrDefaultAsync(l => l.LenhBaoTriId == lenhBaoTriId);
+        if (req.GioCongKtv is { Count: > 0 })
+            return ApiResponse<bool>.Fail("Kỹ thuật viên không được tự nhập số giờ công; hệ thống tự động tính theo thời gian thực hiện thực tế.");
+
+        var lenh = await db.LENH_BAO_TRI
+            .Include(l => l.PhanCongKtvs)
+            .Include(l => l.BaoCaoSuCo)
+            .FirstOrDefaultAsync(l => l.LenhBaoTriId == lenhBaoTriId);
         if (lenh == null) return ApiResponse<bool>.Fail("Không tìm thấy lệnh bảo trì.");
         if (lenh.TrangThaiLenh is not (CmmsConstants.TrangThaiLenh.DangThucHien or CmmsConstants.TrangThaiLenh.TamDung))
             return ApiResponse<bool>.Fail("Chỉ có thể kết thúc lệnh đang thực hiện hoặc tạm dừng.");
@@ -680,42 +812,92 @@ public class LenhBaoTriService(
         }
 
         var now = LocalNow;
-        var actualStart = req.ThoiDiemThucTeBatDau ?? lenh.ThoiDiemThucTeBatDau ?? now;
-        var actualEnd = req.ThoiDiemThucTeKetThuc ?? now;
+        DateTime actualStart;
+        DateTime actualEnd;
+        if (!string.IsNullOrWhiteSpace(actorNhanVienId))
+        {
+            actualStart = lenh.ThoiDiemThucTeBatDau ?? now;
+            actualEnd = now;
+        }
+        else
+        {
+            actualStart = req.ThoiDiemThucTeBatDau ?? lenh.ThoiDiemThucTeBatDau ?? now;
+            actualEnd = req.ThoiDiemThucTeKetThuc ?? now;
+        }
 
         if (actualStart > now.AddMinutes(5) || actualEnd > now.AddMinutes(5))
             return ApiResponse<bool>.Fail("Thời điểm thực tế bắt đầu và kết thúc không được ở tương lai.");
         if (actualEnd < actualStart)
             return ApiResponse<bool>.Fail("Thời điểm thực tế kết thúc phải sau hoặc bằng thời điểm thực tế bắt đầu.");
 
-        var rawHours = Math.Max(0, (actualEnd - actualStart).TotalHours);
-        var defaultHours = Math.Min(9999.99m, Math.Round((decimal)rawHours, 2));
-        var ktvIds = new List<string>();
-        foreach (var pc in lenh.PhanCongKtvs.Where(p => p.TrangThaiPhanCong != CmmsConstants.TrangThaiPhanCong.HuyDieuChuyen))
+        bool hadPause = await db.NHAT_KY_HE_THONG.AsNoTracking()
+            .AnyAsync(n => n.DoiTuongTacDong == lenhBaoTriId && n.MoTaChiTiet.StartsWith("[WO_PAUSE]"));
+
+        using var tx = await db.Database.BeginTransactionAsync();
+        try
         {
-            var input = req.GioCongKtv.FirstOrDefault(x => x.PhanCongId == pc.PhanCongId);
-            if (input != null)
+            if (lenh.TrangThaiLenh == CmmsConstants.TrangThaiLenh.DangThucHien)
             {
-                if (input.SoGioCongThucTe is < 0 or > 9999.99m)
-                    return ApiResponse<bool>.Fail("Số giờ công thực tế phải nằm trong khoảng 0 đến 9999.99 giờ.");
-                pc.SoGioCongThucTe = input.SoGioCongThucTe;
+                if (string.IsNullOrWhiteSpace(actorNhanVienId)
+                    && !hadPause
+                    && (req.ThoiDiemThucTeBatDau.HasValue || req.ThoiDiemThucTeKetThuc.HasValue))
+                {
+                    var totalHours = Math.Min(9999.99m, Math.Round((decimal)Math.Max(0, (actualEnd - actualStart).TotalHours), 2));
+                    foreach (var pc in activeAssignments)
+                        pc.SoGioCongThucTe = totalHours;
+                }
+                else
+                {
+                    var lastActiveStart = await GetLastActiveSegmentStartAsync(lenhBaoTriId, actualStart);
+                    AccumulateActiveSegmentHours(activeAssignments, lastActiveStart, actualEnd, includeAssignedNotStarted: true);
+                }
             }
-            else if (pc.SoGioCongThucTe <= 0)
+            else if (lenh.TrangThaiLenh == CmmsConstants.TrangThaiLenh.TamDung)
             {
-                pc.SoGioCongThucTe = defaultHours;
+                if (!hadPause
+                    && string.IsNullOrWhiteSpace(actorNhanVienId)
+                    && (req.ThoiDiemThucTeBatDau.HasValue || req.ThoiDiemThucTeKetThuc.HasValue))
+                {
+                    var fallbackHours = Math.Min(9999.99m, Math.Round((decimal)Math.Max(0, (actualEnd - actualStart).TotalHours), 2));
+                    foreach (var pc in activeAssignments.Where(p => p.SoGioCongThucTe <= 0))
+                        pc.SoGioCongThucTe = fallbackHours;
+                }
             }
-            pc.TrangThaiPhanCong = CmmsConstants.TrangThaiPhanCong.HoanThanh;
-            ktvIds.Add(pc.KyThuatVienId);
+
+            var ktvIds = new List<string>();
+            foreach (var pc in activeAssignments)
+            {
+                pc.TrangThaiPhanCong = CmmsConstants.TrangThaiPhanCong.HoanThanh;
+                ktvIds.Add(pc.KyThuatVienId);
+            }
+
+            lenh.ThoiDiemThucTeBatDau = actualStart;
+            lenh.ThoiDiemThucTeKetThuc = actualEnd;
+            lenh.TrangThaiLenh = CmmsConstants.TrangThaiLenh.DaHoanThanh;
+
+            if (lenh.BaoCaoSuCo is { CoDungMay: true })
+            {
+                lenh.BaoCaoSuCo.ThoiDiemXayRa ??= actualStart;
+                if (!lenh.BaoCaoSuCo.ThoiDiemKhoiPhuc.HasValue || lenh.BaoCaoSuCo.ThoiDiemKhoiPhuc.Value <= lenh.BaoCaoSuCo.ThoiDiemXayRa.Value)
+                    lenh.BaoCaoSuCo.ThoiDiemKhoiPhuc = actualEnd;
+            }
+
+            await db.SaveChangesAsync();
+            await RefreshKtvReadinessAsync(ktvIds);
+            await db.SaveChangesAsync();
+            await audit.WriteAsync(
+                actorTaiKhoanId > 0 ? actorTaiKhoanId : null,
+                CmmsConstants.LoaiThaoTacLog.DieuPhoiThucHienLenh,
+                lenhBaoTriId,
+                $"[WO_FINISH] Hoàn thành thực hiện lệnh bảo trì {lenhBaoTriId}.");
+            await tx.CommitAsync();
+            return ApiResponse<bool>.Ok(true, "Đã xác nhận hoàn thành công việc; giờ công thực tế được hệ thống tự động chốt.");
         }
-
-        lenh.ThoiDiemThucTeBatDau = actualStart;
-        lenh.ThoiDiemThucTeKetThuc = actualEnd;
-        lenh.TrangThaiLenh = CmmsConstants.TrangThaiLenh.DaHoanThanh;
-
-        await db.SaveChangesAsync();
-        await RefreshKtvReadinessAsync(ktvIds);
-        await db.SaveChangesAsync();
-        return ApiResponse<bool>.Ok(true, "Đã ghi nhận kết thúc công việc và giờ công thực tế.");
+        catch (Exception ex)
+        {
+            await tx.RollbackAsync();
+            return ApiResponse<bool>.Fail($"Lỗi kết thúc lệnh: {ex.Message}");
+        }
     }
 
     public async Task<ApiResponse<List<KetQuaChecklistDto>>> LuuKetQuaChecklistAsync(
@@ -841,13 +1023,24 @@ public class LenhBaoTriService(
         if (string.IsNullOrWhiteSpace(req.MoTaHuHong) || string.IsNullOrWhiteSpace(req.NguyenNhanGocRe) || string.IsNullOrWhiteSpace(req.BienPhapKhacPhuc))
             return ApiResponse<BaoCaoSuCoDto>.Fail("Vui lòng nhập mô tả hư hỏng, nguyên nhân gốc rễ và biện pháp khắc phục.");
 
+        DateTime? resolvedStart = null;
+        DateTime? resolvedEnd = null;
         if (req.CoDungMay)
         {
-            if (!req.ThoiDiemXayRa.HasValue || !req.ThoiDiemKhoiPhuc.HasValue)
-                return ApiResponse<BaoCaoSuCoDto>.Fail("Khi có dừng máy phải nhập Thời điểm xảy ra và Thời điểm khôi phục để tính tổng giờ dừng máy.");
-            if (req.ThoiDiemXayRa.Value >= req.ThoiDiemKhoiPhuc.Value)
-                return ApiResponse<BaoCaoSuCoDto>.Fail("Thời điểm khôi phục vận hành phải sau thời điểm xảy ra sự cố.");
-            if (req.ThoiDiemKhoiPhuc.Value > LocalNow.AddMinutes(5))
+            resolvedStart = req.ThoiDiemXayRa ?? lenh.ThoiDiemThucTeBatDau ?? LocalNow;
+            resolvedEnd = req.ThoiDiemKhoiPhuc ?? lenh.ThoiDiemThucTeKetThuc ?? LocalNow;
+
+            if (req.ThoiDiemXayRa.HasValue && req.ThoiDiemKhoiPhuc.HasValue)
+            {
+                if (req.ThoiDiemXayRa.Value > req.ThoiDiemKhoiPhuc.Value)
+                    return ApiResponse<BaoCaoSuCoDto>.Fail("Thời điểm khôi phục vận hành phải sau hoặc bằng thời điểm bắt đầu xử lý / xảy ra sự cố.");
+            }
+            else if (resolvedEnd.Value < resolvedStart.Value)
+            {
+                resolvedEnd = resolvedStart;
+            }
+
+            if (resolvedEnd.Value > LocalNow.AddMinutes(5))
                 return ApiResponse<BaoCaoSuCoDto>.Fail("Thời điểm khôi phục vận hành không được ở tương lai.");
         }
 
@@ -859,8 +1052,8 @@ public class LenhBaoTriService(
 
         lenh.BaoCaoSuCo.MaLoiChinhThucId = req.MaLoiChinhThucId;
         lenh.BaoCaoSuCo.CoDungMay = req.CoDungMay;
-        lenh.BaoCaoSuCo.ThoiDiemXayRa = req.CoDungMay ? req.ThoiDiemXayRa : null;
-        lenh.BaoCaoSuCo.ThoiDiemKhoiPhuc = req.CoDungMay ? req.ThoiDiemKhoiPhuc : null;
+        lenh.BaoCaoSuCo.ThoiDiemXayRa = req.CoDungMay ? resolvedStart : null;
+        lenh.BaoCaoSuCo.ThoiDiemKhoiPhuc = req.CoDungMay ? resolvedEnd : null;
         lenh.BaoCaoSuCo.MoTaHuHong = req.MoTaHuHong.Trim();
         lenh.BaoCaoSuCo.NguyenNhanGocRe = req.NguyenNhanGocRe.Trim();
         lenh.BaoCaoSuCo.MucDoAnhHuongPhanTram = req.MucDoAnhHuongPhanTram;
@@ -1129,6 +1322,39 @@ public class LenhBaoTriService(
         }
     }
 
+    private async Task<DateTime> GetLastActiveSegmentStartAsync(string lenhBaoTriId, DateTime fallbackStart)
+    {
+        var lastStart = await db.NHAT_KY_HE_THONG.AsNoTracking()
+            .Where(n => n.DoiTuongTacDong == lenhBaoTriId
+                     && (n.MoTaChiTiet.StartsWith("[WO_START]") || n.MoTaChiTiet.StartsWith("[WO_RESUME]")))
+            .OrderByDescending(n => n.ThoiDiem)
+            .ThenByDescending(n => n.NhatKyId)
+            .Select(n => (DateTime?)n.ThoiDiem)
+            .FirstOrDefaultAsync();
+
+        return lastStart ?? fallbackStart;
+    }
+
+    private static void AccumulateActiveSegmentHours(
+        IEnumerable<PHAN_CONG_KTV> assignments,
+        DateTime segmentStart,
+        DateTime segmentEnd,
+        bool includeAssignedNotStarted = false)
+    {
+        if (segmentEnd <= segmentStart) return;
+        foreach (var pc in assignments)
+        {
+            if (pc.TrangThaiPhanCong == CmmsConstants.TrangThaiPhanCong.HuyDieuChuyen) continue;
+            if (!includeAssignedNotStarted && pc.TrangThaiPhanCong != CmmsConstants.TrangThaiPhanCong.DangLam) continue;
+
+            var effectiveStart = pc.ThoiDiemPhanCong > segmentStart && pc.ThoiDiemPhanCong <= segmentEnd
+                ? pc.ThoiDiemPhanCong
+                : segmentStart;
+            var segHours = Math.Max(0, (segmentEnd - effectiveStart).TotalHours);
+            pc.SoGioCongThucTe = Math.Min(9999.99m, Math.Round(pc.SoGioCongThucTe + (decimal)segHours, 2));
+        }
+    }
+
     private async Task RefreshKtvReadinessAsync(IEnumerable<string> ktvIds)
     {
         var ids = ktvIds.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().ToList();
@@ -1154,19 +1380,50 @@ public class LenhBaoTriService(
 
     private static bool IsWithinShift(string? ca, DateTime start, DateTime end)
     {
+        if (end <= start) return false;
         if (string.IsNullOrWhiteSpace(ca)) return true;
+        // Giờ bắt đầu dự kiến phải nằm trong ca làm việc của KTV (>= giờ bắt đầu ca và trước giờ kết thúc ca);
+        // giờ kết thúc dự kiến phụ thuộc tiến độ sửa máy nên chỉ cần > giờ bắt đầu.
         return ca switch
         {
-            CmmsConstants.CaLamViec.Ca1 => start.TimeOfDay >= TimeSpan.FromHours(6) && end.TimeOfDay <= TimeSpan.FromHours(14) && start.Date == end.Date,
-            CmmsConstants.CaLamViec.Ca2 => start.TimeOfDay >= TimeSpan.FromHours(14) && end.TimeOfDay <= TimeSpan.FromHours(22) && start.Date == end.Date,
-            CmmsConstants.CaLamViec.HanhChinh => start.TimeOfDay >= TimeSpan.FromHours(8) && end.TimeOfDay <= TimeSpan.FromHours(17) && start.Date == end.Date,
-            CmmsConstants.CaLamViec.Ca3 =>
-                (start.TimeOfDay >= TimeSpan.FromHours(22)
-                    && (end.Date == start.Date || (end.Date == start.Date.AddDays(1) && end.TimeOfDay <= TimeSpan.FromHours(6))))
-                || (start.TimeOfDay < TimeSpan.FromHours(6)
-                    && end.Date == start.Date && end.TimeOfDay <= TimeSpan.FromHours(6)),
+            CmmsConstants.CaLamViec.Ca1 => start.TimeOfDay >= TimeSpan.FromHours(6) && start.TimeOfDay < TimeSpan.FromHours(14),
+            CmmsConstants.CaLamViec.Ca2 => start.TimeOfDay >= TimeSpan.FromHours(14) && start.TimeOfDay < TimeSpan.FromHours(22),
+            CmmsConstants.CaLamViec.HanhChinh => start.TimeOfDay >= TimeSpan.FromHours(8) && start.TimeOfDay < TimeSpan.FromHours(17),
+            CmmsConstants.CaLamViec.Ca3 => start.TimeOfDay >= TimeSpan.FromHours(22) || start.TimeOfDay < TimeSpan.FromHours(6),
             _ => true
         };
+    }
+
+    private static DateTime GetShiftStartDateTime(string? ca, DateTime anchor)
+    {
+        return ca switch
+        {
+            CmmsConstants.CaLamViec.Ca1 => anchor.Date.AddHours(6),
+            CmmsConstants.CaLamViec.Ca2 => anchor.Date.AddHours(14),
+            CmmsConstants.CaLamViec.HanhChinh => anchor.Date.AddHours(8),
+            CmmsConstants.CaLamViec.Ca3 => anchor.TimeOfDay < TimeSpan.FromHours(6)
+                ? anchor.Date.AddDays(-1).AddHours(22)
+                : anchor.Date.AddHours(22),
+            _ => anchor.Date
+        };
+    }
+
+    private static bool CanStartShiftAt(string? ca, DateTime khungGioBatDau, DateTime now, out DateTime earliestAllowed)
+    {
+        if (string.IsNullOrWhiteSpace(ca))
+        {
+            earliestAllowed = khungGioBatDau.Date;
+            return true;
+        }
+
+        var assignedShiftStart = GetShiftStartDateTime(ca, khungGioBatDau);
+        var currentDayShiftStart = GetShiftStartDateTime(ca, now);
+        var effectiveShiftStart = assignedShiftStart > currentDayShiftStart
+            ? assignedShiftStart
+            : currentDayShiftStart;
+
+        earliestAllowed = effectiveShiftStart.AddMinutes(-15);
+        return now >= earliestAllowed;
     }
 
     private static bool ComputeIsTreHan(LENH_BAO_TRI l, DateTime now)

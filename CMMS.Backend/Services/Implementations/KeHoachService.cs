@@ -57,7 +57,7 @@ public class KeHoachService(
             SoNgaySinhLenhTruoc = req.SoNgaySinhLenhTruoc,
             ThoiGianDuKienPhut = req.ThoiGianDuKienPhut,
             NgayBatDauApDung = req.NgayBatDauApDung,
-            NgayDenHanTiepTheo = req.NgayDenHanTiepTheo ?? req.NgayBatDauApDung,
+            NgayDenHanTiepTheo = ComputeExpectedNextDue(req, null),
             TrangThaiKeHoach = req.TrangThaiKeHoach,
             MoTa = req.MoTa?.Trim()
         };
@@ -91,28 +91,8 @@ public class KeHoachService(
         var err = await ValidateKeHoachAsync(req, isCreate: false, existing: entity, warnings);
         if (err != null) return ApiResponse<KeHoachBaoTriDto>.Fail(err);
 
-        bool cycleChanged = entity.DonViChuKy != req.DonViChuKy
-            || entity.GiaTriChuKy != req.GiaTriChuKy
-            || entity.NgayBatDauApDung != req.NgayBatDauApDung;
-
-        if (req.NgayDenHanTiepTheo.HasValue)
-        {
-            entity.NgayDenHanTiepTheo = req.NgayDenHanTiepTheo.Value;
-        }
-        else if (entity.NgayHoanThanhGanNhat.HasValue && cycleChanged)
-        {
-            entity.NgayDenHanTiepTheo = MaintenanceScheduleHelper.AddCycle(
-                entity.NgayHoanThanhGanNhat.Value,
-                req.DonViChuKy,
-                req.GiaTriChuKy,
-                req.NgayBatDauApDung.Day);
-            if (entity.NgayDenHanTiepTheo < req.NgayBatDauApDung)
-                entity.NgayDenHanTiepTheo = req.NgayBatDauApDung;
-        }
-        else if (!entity.NgayHoanThanhGanNhat.HasValue && entity.NgayBatDauApDung != req.NgayBatDauApDung)
-        {
-            entity.NgayDenHanTiepTheo = req.NgayBatDauApDung;
-        }
+        // Ngày đến hạn tiếp theo luôn do hệ thống tự tính theo chu kỳ + ngày hoàn thành gần nhất
+        entity.NgayDenHanTiepTheo = ComputeExpectedNextDue(req, entity);
 
         entity.TenKeHoach = req.TenKeHoach.Trim();
         entity.ThietBiId = req.ThietBiId;
@@ -480,10 +460,25 @@ public class KeHoachService(
 
         if (req.NgayDenHanTiepTheo.HasValue)
         {
-            if (req.NgayDenHanTiepTheo.Value < req.NgayBatDauApDung)
-                return "Ngày đến hạn tiếp theo không được trước ngày bắt đầu áp dụng.";
-            if (!isCreate && existing?.NgayHoanThanhGanNhat.HasValue == true && req.NgayDenHanTiepTheo.Value < existing.NgayHoanThanhGanNhat.Value)
-                return "Ngày đến hạn tiếp theo không được trước ngày hoàn thành gần nhất.";
+            var expectedNextDue = ComputeExpectedNextDue(req, isCreate ? null : existing);
+            if (req.NgayDenHanTiepTheo.Value != expectedNextDue)
+            {
+                string donViText = req.DonViChuKy switch
+                {
+                    CmmsConstants.DonViChuKy.Ngay => "ngày",
+                    CmmsConstants.DonViChuKy.Tuan => "tuần",
+                    CmmsConstants.DonViChuKy.Thang => "tháng",
+                    CmmsConstants.DonViChuKy.Quy => "quý",
+                    CmmsConstants.DonViChuKy.Nam => "năm",
+                    _ => req.DonViChuKy
+                };
+                string coSo = !isCreate && existing?.NgayHoanThanhGanNhat.HasValue == true
+                    ? $"ngày hoàn thành gần nhất {existing.NgayHoanThanhGanNhat.Value:dd/MM/yyyy} + chu kỳ {req.GiaTriChuKy} {donViText}"
+                    : $"ngày bắt đầu áp dụng {req.NgayBatDauApDung:dd/MM/yyyy}";
+                return $"Ngày đến hạn tiếp theo do hệ thống tự tính, không được nhập tùy ý. "
+                    + $"Theo {coSo}, ngày đến hạn hợp lệ là {expectedNextDue:dd/MM/yyyy} "
+                    + $"(bạn nhập {req.NgayDenHanTiepTheo.Value:dd/MM/yyyy}).";
+            }
         }
 
         if (req.TrangThaiKeHoach == CmmsConstants.TrangThaiKeHoach.DangApDung)
@@ -501,6 +496,37 @@ public class KeHoachService(
             warnings.Add($"Cảnh báo: Chu kỳ kế hoạch (~{estDays} ngày) dài hơn chu kỳ bảo trì khuyến nghị của thiết bị ({tb.ChuKyBaoTriKhuyenNghiNgay} ngày).");
 
         return null;
+    }
+
+    /// <summary>
+    /// Tính ngày đến hạn tiếp theo hợp lệ (nguồn sự thật duy nhất, không nhận giá trị nhập tay):
+    /// - Kế hoạch mới: kỳ đầu tiên = ngày bắt đầu áp dụng.
+    /// - Đã có ngày hoàn thành gần nhất và đổi chu kỳ/ngày bắt đầu: = ngày hoàn thành gần nhất + chu kỳ mới (không sớm hơn ngày bắt đầu).
+    /// - Chưa từng thực hiện và đổi ngày bắt đầu: = ngày bắt đầu mới.
+    /// - Còn lại: giữ nguyên ngày đến hạn hệ thống đã tính khi đóng lệnh kỳ trước.
+    /// </summary>
+    internal static DateOnly ComputeExpectedNextDue(KeHoachUpsertReq req, KE_HOACH_BAO_TRI? existing)
+    {
+        if (existing == null) return req.NgayBatDauApDung;
+
+        bool cycleChanged = existing.DonViChuKy != req.DonViChuKy
+            || existing.GiaTriChuKy != req.GiaTriChuKy
+            || existing.NgayBatDauApDung != req.NgayBatDauApDung;
+
+        if (existing.NgayHoanThanhGanNhat.HasValue)
+        {
+            if (!cycleChanged) return existing.NgayDenHanTiepTheo;
+            var next = MaintenanceScheduleHelper.AddCycle(
+                existing.NgayHoanThanhGanNhat.Value,
+                req.DonViChuKy,
+                req.GiaTriChuKy,
+                req.NgayBatDauApDung.Day);
+            return next < req.NgayBatDauApDung ? req.NgayBatDauApDung : next;
+        }
+
+        return existing.NgayBatDauApDung != req.NgayBatDauApDung
+            ? req.NgayBatDauApDung
+            : existing.NgayDenHanTiepTheo;
     }
 
     internal static KeHoachBaoTriDto MapDto(KE_HOACH_BAO_TRI k, DateOnly today)

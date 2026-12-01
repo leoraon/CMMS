@@ -367,10 +367,23 @@ public class KhoService(
 
     public async Task<ApiResponse<PhieuDuTruXuatDto>> TaoPhieuDuTruAsync(TaoPhieuDuTruReq req, string nguoiLapId)
     {
-        var lenh = await db.LENH_BAO_TRI.FindAsync(req.LenhBaoTriId);
+        var lenh = await db.LENH_BAO_TRI
+            .Include(l => l.PhanCongKtvs)
+            .FirstOrDefaultAsync(l => l.LenhBaoTriId == req.LenhBaoTriId);
         if (lenh == null) return ApiResponse<PhieuDuTruXuatDto>.Fail("Không tìm thấy lệnh bảo trì.");
-        if (lenh.TrangThaiLenh is CmmsConstants.TrangThaiLenh.DaDong or CmmsConstants.TrangThaiLenh.DaHuy or CmmsConstants.TrangThaiLenh.DaNghiemThu)
-            return ApiResponse<PhieuDuTruXuatDto>.Fail("Không thể lập phiếu dự trù cho lệnh đã nghiệm thu, đã đóng hoặc đã hủy.");
+        if (lenh.TrangThaiLenh is CmmsConstants.TrangThaiLenh.DaDong
+            or CmmsConstants.TrangThaiLenh.DaHuy
+            or CmmsConstants.TrangThaiLenh.DaNghiemThu
+            or CmmsConstants.TrangThaiLenh.DaHoanThanh)
+            return ApiResponse<PhieuDuTruXuatDto>.Fail("Không thể lập phiếu dự trù cho lệnh đã hoàn thành, đã nghiệm thu, đã đóng hoặc đã hủy.");
+
+        bool isAssignedKtv = !string.IsNullOrWhiteSpace(nguoiLapId)
+            && lenh.PhanCongKtvs.Any(p =>
+                p.KyThuatVienId == nguoiLapId
+                && p.TrangThaiPhanCong != CmmsConstants.TrangThaiPhanCong.HuyDieuChuyen);
+        if (!isAssignedKtv)
+            return ApiResponse<PhieuDuTruXuatDto>.Fail("Chỉ kỹ thuật viên được phân công thực hiện lệnh bảo trì này mới được tự lập phiếu dự trù phụ tùng sau khi nhận thông tin công việc.");
+
         if (req.ChiTiet.Count == 0)
             return ApiResponse<PhieuDuTruXuatDto>.Fail("Phiếu dự trù phải có ít nhất 1 phụ tùng.");
         if (req.ChiTiet.Select(x => x.PhuTungId).Distinct().Count() != req.ChiTiet.Count)
@@ -432,12 +445,23 @@ public class KhoService(
         }
     }
 
-    public async Task<ApiResponse<bool>> HuyPhieuDuTruAsync(string phieuXuatId)
+    public async Task<ApiResponse<bool>> HuyPhieuDuTruAsync(string phieuXuatId, string? actorNhanVienId = null)
     {
-        var phieu = await db.PHIEU_DU_TRU_XUAT_DUNG.Include(p => p.ChiTiets).FirstOrDefaultAsync(p => p.PhieuXuatId == phieuXuatId);
+        var phieu = await db.PHIEU_DU_TRU_XUAT_DUNG
+            .Include(p => p.ChiTiets)
+            .Include(p => p.LenhBaoTri).ThenInclude(l => l.PhanCongKtvs)
+            .FirstOrDefaultAsync(p => p.PhieuXuatId == phieuXuatId);
         if (phieu == null) return ApiResponse<bool>.Fail("Không tìm thấy phiếu xuất phụ tùng.");
         if (phieu.TrangThaiPhieu is CmmsConstants.TrangThaiPhieuXuat.DaXacNhanTruTon or CmmsConstants.TrangThaiPhieuXuat.DaHuy)
             return ApiResponse<bool>.Fail("Không thể hủy phiếu đã xác nhận trừ tồn hoặc đã hủy.");
+        if (!string.IsNullOrWhiteSpace(actorNhanVienId))
+        {
+            bool isAssignedKtv = phieu.LenhBaoTri.PhanCongKtvs.Any(p =>
+                p.KyThuatVienId == actorNhanVienId
+                && p.TrangThaiPhanCong != CmmsConstants.TrangThaiPhanCong.HuyDieuChuyen);
+            if (!isAssignedKtv)
+                return ApiResponse<bool>.Fail("Chỉ kỹ thuật viên được phân công trên lệnh bảo trì mới được hủy phiếu dự trù.");
+        }
 
         using var tx = await db.Database.BeginTransactionAsync();
         try
@@ -582,6 +606,8 @@ public class KhoService(
         if (phieu == null) return ApiResponse<PhieuDuTruXuatDto>.Fail("Không tìm thấy phiếu xuất dùng.");
         if (phieu.LenhBaoTri.TrangThaiLenh is CmmsConstants.TrangThaiLenh.DaDong or CmmsConstants.TrangThaiLenh.DaHuy)
             return ApiResponse<PhieuDuTruXuatDto>.Fail("Lệnh bảo trì đã đóng hoặc hủy, không thể xác nhận xuất dùng.");
+        if (phieu.LenhBaoTri.TrangThaiLenh is not (CmmsConstants.TrangThaiLenh.DaHoanThanh or CmmsConstants.TrangThaiLenh.DaNghiemThu))
+            return ApiResponse<PhieuDuTruXuatDto>.Fail("Trưởng bộ phận bảo trì chỉ được xác nhận xuất kho khi đã có thông tin kết thúc công việc từ kỹ thuật viên.");
         if (phieu.TrangThaiPhieu != CmmsConstants.TrangThaiPhieuXuat.DaKhaiBaoThucDung)
             return ApiResponse<PhieuDuTruXuatDto>.Fail("Chỉ được xác nhận xuất trừ tồn khi phiếu ở trạng thái DaKhaiBaoThucDung (và đã duyệt vượt nếu có).");
 
@@ -688,6 +714,7 @@ public class KhoService(
     {
         PhieuXuatId = p.PhieuXuatId,
         LenhBaoTriId = p.LenhBaoTriId,
+        TrangThaiLenh = p.LenhBaoTri?.TrangThaiLenh,
         ThietBiId = p.LenhBaoTri?.ThietBiId,
         TenThietBi = p.LenhBaoTri?.ThietBi?.TenThietBi,
         NoiDungCongViec = p.LenhBaoTri?.NoiDungCongViec,

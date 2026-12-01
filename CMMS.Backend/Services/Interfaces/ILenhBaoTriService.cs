@@ -10,15 +10,15 @@ public interface ILenhBaoTriService
     Task<ApiResponse<LenhBaoTriDto>> TaoLenhTuYeuCauAsync(TaoLenhTuYeuCauReq req, string nguoiTaoId, int actorTaiKhoanId = 0);
     Task<ApiResponse<LenhBaoTriDto>> DoiLichAsync(string lenhBaoTriId, DoiLichLenhReq req);
 
-    Task<ApiResponse<List<ChuyenMonKtvDto>>> GetHoSoKtvAsync();
+    Task<ApiResponse<List<ChuyenMonKtvDto>>> GetHoSoKtvAsync(string? thietBiId = null, DateTime? tuGio = null, DateTime? denGio = null);
     Task<ApiResponse<bool>> CapNhatChuyenMonKtvAsync(string nhanVienId, CapNhatChuyenMonKtvReq req);
     Task<ApiResponse<PhanCongKtvDto>> PhanCongKtvAsync(string lenhBaoTriId, PhanCongKtvReq req, string nguoiPhanCongId);
     Task<ApiResponse<bool>> HuyPhanCongKtvAsync(long phanCongId);
 
-    Task<ApiResponse<bool>> BatDauLenhAsync(string lenhBaoTriId, string actorNhanVienId);
-    Task<ApiResponse<bool>> TamDungLenhAsync(string lenhBaoTriId, TamDungLenhReq req, string? actorNhanVienId = null);
-    Task<ApiResponse<bool>> TiepTucLenhAsync(string lenhBaoTriId, string? actorNhanVienId = null);
-    Task<ApiResponse<bool>> KetThucLenhAsync(string lenhBaoTriId, KetThucLenhReq req, string? actorNhanVienId = null);
+    Task<ApiResponse<bool>> BatDauLenhAsync(string lenhBaoTriId, string actorNhanVienId, int actorTaiKhoanId = 0);
+    Task<ApiResponse<bool>> TamDungLenhAsync(string lenhBaoTriId, TamDungLenhReq req, string? actorNhanVienId = null, int actorTaiKhoanId = 0);
+    Task<ApiResponse<bool>> TiepTucLenhAsync(string lenhBaoTriId, string? actorNhanVienId = null, int actorTaiKhoanId = 0);
+    Task<ApiResponse<bool>> KetThucLenhAsync(string lenhBaoTriId, KetThucLenhReq req, string? actorNhanVienId = null, int actorTaiKhoanId = 0);
 
     Task<ApiResponse<List<KetQuaChecklistDto>>> LuuKetQuaChecklistAsync(string lenhBaoTriId, List<KetQuaChecklistItemReq> items, string ktvId);
     Task<ApiResponse<BaoCaoSuCoDto>> LuuBaoCaoSuCoAsync(string lenhBaoTriId, BaoCaoSuCoUpsertReq req, string ktvId);

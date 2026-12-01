@@ -94,6 +94,7 @@ public class PhieuDuTruXuatDto
 {
     public string PhieuXuatId { get; set; } = string.Empty;
     public string LenhBaoTriId { get; set; } = string.Empty;
+    public string? TrangThaiLenh { get; set; }
     public string? ThietBiId { get; set; }
     public string? TenThietBi { get; set; }
     public string? NoiDungCongViec { get; set; }
